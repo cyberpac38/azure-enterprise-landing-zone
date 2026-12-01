@@ -1,0 +1,110 @@
+# Implementation work packages
+
+Derived from [ADR-0003](../adr/0003-landing-zone-architecture.md). Rules for every package:
+
+- **One package at a time.** A package closes only on `phase-gate.sh` PASS, with raw output reviewed.
+- **Before any command:** change control covering files created, modified and deleted, Azure resources affected, expected `git status`, and rollback.
+- **Before any Azure resource:** a cost line.
+- **Every package that creates resources** ends with a destroy-and-rebuild rehearsal before the next package builds on it.
+- **One PR per package,** squash-merged into `main`.
+
+| WP | Name | Depends on | Creates in Azure | Expected cost/month |
+|---|---|---|---|---|
+| WP0 | Repository restructure | ADR-0003 accepted | Nothing | US$0 |
+| WP1 | Bootstrap: state and OIDC | WP0 | Storage account, Entra app + federated credentials, role assignments | < US$1 |
+| WP2 | CI pipeline | WP1 | Nothing | US$0 (GitHub Actions minutes on a public repo) |
+| WP3 | Management | WP2 | Log Analytics (daily cap), DCRs, user-assigned identity, activity-log diagnostic setting | ≤ US$5 at the cap |
+| WP4 | ALZ core | WP3 | 11 MGs, tailored policy, subscription placement | US$0 |
+| WP5 | Connectivity | WP4 | Hub VNet, NSGs | US$0 |
+| WP6 | Landing zone | WP5 | Second subscription, spoke VNet, sample workload | Priced in WP6 |
+| WP7 | Operations and close-out | WP6 | Nothing new | Actuals vs US$25 |
+
+---
+
+## WP0: Repository restructure (docs and folders only)
+
+| | |
+|---|---|
+| Objective | Make the repo match ADR-0001 Amendment 1 and ADR-0003 before any Terraform is written |
+| Deliverables | ADR-0003 (Accepted), ADR-0001/0002 amendments, `docs/architecture/landing-zone-architecture.md`, this file, ADR index in `architecture-decision-log.md`, stack folders renamed, `lib/policies/` → `lib/alz/` with a README skeleton listing ADR-0003 D5 decisions, README architecture section and phase table updated, redacted Phase 4 evidence in `docs/validation/phase-4/` |
+| Acceptance | Mermaid renders on GitHub; `git grep -nE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' docs/validation` returns only built-in role/policy GUIDs (no tenant, subscription or principal IDs); old stack names don't appear anywhere (`git grep -nE '10-management-groups\|20-policy\|50-landing-zones'` is empty) |
+| Rollback | Close the PR unmerged |
+
+## WP1: Bootstrap (state and OIDC)
+
+| | |
+|---|---|
+| Objective | Remote state and a secretless pipeline identity |
+| Deliverables | `stacks/00-bootstrap`: storage account `sttfstateprodeus2001` (LRS, TLS 1.2, no shared key if feasible, blob versioning, soft delete), container per stack; Entra application with federated credentials for `main` and pull requests; role assignments per *Deployment identity* below. Applied locally once; its own state migrated into the account |
+| Acceptance | `terraform init` on an empty test stack uses remote state; a workflow logs in with OIDC (`azure/login`) with no client secret anywhere in the repo or GitHub secrets; Tenant Root roles still present (removed in WP4) |
+| Cost line | Storage account, LRS, a few MB of state: cents per month |
+| Rollback | `terraform destroy` of 00 after migrating state back to local; delete the Entra app |
+
+**Deployment identity** (ADR-0003 D7, confirmed by the owner 2026-12-01):
+
+| Role | Scope | Why |
+|---|---|---|
+| Management Group Contributor | `mg-alz` | MGs and subscription placement |
+| Resource Policy Contributor | `mg-alz` | Policy definitions and assignments |
+| Role Based Access Control Administrator, conditioned to the E4 allow-list | `mg-alz` | Role assignments for the 2 policy identities |
+| Contributor | **each subscription only**; never a management group, never Tenant Root | Deploying resources in WP3, WP5 and WP6 |
+| Storage Blob Data Contributor | state container | Terraform state with Entra auth |
+
+This Contributor is the *deployer's* right to create resources in its own subscriptions. It isn't on the allow-list the pipeline may assign to policy identities, and that allow-list still excludes Owner, Contributor and User Access Administrator.
+
+## WP2: CI pipeline
+
+| | |
+|---|---|
+| Objective | Every PR is validated before merge |
+| Deliverables | Workflow on `pull_request`: `terraform fmt -check`, `validate`, tflint, checkov, `plan` per changed stack with the summary posted to the job summary; `apply` only on `main` with a GitHub Environment requiring manual approval; the required status checks added to `protect-main` |
+| Acceptance | A PR with a formatting error fails; a clean PR passes; a direct `apply` from a PR branch is impossible |
+| Rollback | Revert the workflow PR |
+
+## WP3: Management
+
+| | |
+|---|---|
+| Objective | Central logging that cannot overspend |
+| Deliverables | `stacks/10-management` using `avm-ptn-alz-management = 0.10.0` (or AVM resource modules if that module forces unwanted components): Log Analytics workspace `law-mgmt-prod-eus2-001` with a **daily cap**, DCRs and AMA identity required by deferred policies, subscription activity-log diagnostic setting (replaces `Deploy-AzActivity-Log`, ADR-0003); outputs for `20-alz-core` |
+| Acceptance | Activity log rows arrive in the workspace; cap visible on the workspace; outputs readable through remote state |
+| Cost line | Ingestion up to the cap (set the cap so the worst case is ≤ US$5/month); activity log ingestion itself is not charged |
+| Rollback | `terraform destroy` of 10 |
+
+## WP4: ALZ core
+
+| | |
+|---|---|
+| Objective | Hierarchy and guardrails, as designed |
+| Deliverables | `stacks/20-alz-core` with `avm-ptn-alz = 0.23.0`, `Azure/alz = 0.22.1`, library `platform/alz@2026.04.2` + `lib/alz/` (architecture definition with 11 `mg-` IDs, archetype overrides, `policy_assignments_to_modify` for the TLS effects, custom allowed-locations and required-tags policies); subscription 1 placed in `mg-management`; Tenant Root role assignments from Phase 2 moved to `mg-alz` |
+| Acceptance | **ADR-0003 follow-up 1:** the plan shows no Owner, Contributor or User Access Administrator role assignment for any policy identity. **Follow-up 2:** E4 raw rows map to E4.5. Plus: 11 MGs exist; the assignment list equals the `lib/alz/README.md` intent; a non-HTTPS storage account is denied; a resource in a non-allowed region is denied; a resource without required tags is denied; nothing remains at Tenant Root |
+| Cost line | US$0 (policy layer, E3) |
+| Rollback | `terraform destroy` of 20 (moves the subscription back per `subscription_placement_destroy_target_management_group_id`) |
+
+## WP5: Connectivity
+
+| | |
+|---|---|
+| Objective | Minimal hub network |
+| Deliverables | `stacks/30-connectivity`: hub VNet in subscription 1, NSGs, no paid appliances |
+| Acceptance | Creating a subnet without an NSG is denied; no billable network resource exists (resource list reviewed) |
+| Cost line | US$0 |
+| Rollback | `terraform destroy` of 30 |
+
+## WP6: Landing zone
+
+| | |
+|---|---|
+| Objective | Show a workload governed by the landing zone |
+| Deliverables | Second PAYG subscription (manual creation, documented), placed in `mg-online`; spoke VNet peered to hub (peering data charges noted); smallest sample workload agreed in this package; deferred policies re-assessed one by one with a cost line each |
+| Acceptance | Compliance report for subscription 2; each deferred policy has an include or exclude decision recorded |
+| Cost line | Priced at the start of WP6; must keep the month within US$25 |
+| Rollback | `terraform destroy` of 40; cancel subscription 2 |
+
+## WP7: Operations and close-out
+
+| | |
+|---|---|
+| Objective | Prove the platform can be operated and removed |
+| Deliverables | Runbooks (deploy, rollback, teardown, break-glass), full destroy in reverse stack order and rebuild, cost actuals vs budget in `docs/cost/`, security review (personal MSA Global Admin, standing roles, break-glass account), lessons learned, README business narrative |
+| Acceptance | Rebuild from an empty tenant state succeeds from the pipeline alone; Cost Management shows the month under US$25 |

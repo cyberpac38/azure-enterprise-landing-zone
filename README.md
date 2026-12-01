@@ -1,6 +1,6 @@
 # Azure Enterprise Landing Zone
 
-> Status: Phase 3, repository initialised. No Azure resources deployed from this repo yet.
+> Status: Phase 4 complete (architecture decided, [ADR-0003](docs/adr/0003-landing-zone-architecture.md)). No Azure resources deployed from this repo yet.
 
 ## Business problem
 
@@ -12,7 +12,7 @@
 
 ## Architecture
 
-<!-- Mermaid diagram goes here (docs/architecture/). -->
+Azure Landing Zone architecture (Microsoft ALZ) with a tailored policy set, implemented with the `avm-ptn-alz` Terraform module. Diagrams and design-area coverage: [docs/architecture/landing-zone-architecture.md](docs/architecture/landing-zone-architecture.md). Decision record: [ADR-0003](docs/adr/0003-landing-zone-architecture.md). Delivery plan: [work packages](docs/architecture/implementation-work-packages.md).
 
 ## Repository map
 
@@ -20,7 +20,7 @@
 |---|---|
 | `stacks/` | One Terraform root module per layer, each with its own state, deployed in numeric order |
 | `modules/` | Reusable child modules |
-| `lib/policies/` | Custom Azure Policy definitions and initiatives |
+| `lib/alz/` | Local ALZ library: architecture definition, archetype overrides, custom policies, and the record of every included and excluded assignment |
 | `docs/adr/` | Architecture decision records |
 | `docs/runbooks/` | Deploy, rollback, teardown procedures |
 | `docs/validation/` | Phase validation evidence (IDs redacted) |
@@ -39,4 +39,6 @@
 |---|---|
 | 1. Environment validation | Closed |
 | 2. Azure subscription validation | Closed |
-| 3. Repository initialisation | In progress |
+| 3. Repository initialisation | Closed |
+| 4. Architecture design | Closed: [ADR-0003](docs/adr/0003-landing-zone-architecture.md) |
+| 5. Implementation (WP0–WP7) | WP0 in progress |

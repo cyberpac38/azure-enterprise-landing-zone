@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-26 (accepted 2026-11-27)
+- **Amended:** 2026-12-01 by ADR-0003 (stack layout)
 
 ## Context
 
@@ -26,3 +27,19 @@ The landing zone needs one place for IaC, pipelines and documentation that revie
 - **Private repository:** rejected; no enforceable branch protection on GitHub Free.
 - **Repository per layer:** rejected; harder for a reviewer to follow and more pipeline duplication for one person.
 - **Single Terraform state for everything:** rejected; every change would put the whole platform at risk.
+
+## Amendment 1 (2026-12-01, ADR-0003): stack layout
+
+The principle (one root module per layer, numbered in deployment order, separate state) is unchanged. The layer list changes, because the ALZ pattern module chosen in ADR-0003 creates the management group hierarchy and policy in one module call, and the policies that deploy resources need the management resources (Log Analytics, DCRs, managed identity) to exist first.
+
+| Before | After | Contents |
+|---|---|---|
+| `00-bootstrap` | `00-bootstrap` | State storage account, GitHub OIDC identity and its role assignments |
+| `30-management` | `10-management` | Log Analytics workspace, DCRs, AMA identity, subscription activity-log diagnostic setting |
+| `10-management-groups` + `20-policy` | `20-alz-core` | `avm-ptn-alz`: management groups, tailored policy, subscription placement |
+| `40-connectivity` | `30-connectivity` | Hub VNet and NSGs only |
+| `50-landing-zones` | `40-landing-zones` | Workload subscription, spoke, sample workload |
+
+`lib/policies/` is replaced by `lib/alz/` (our architecture definition, archetype overrides, custom policies, and a README listing every excluded assignment with its reason).
+
+Consequence: `20-alz-core` reads `10-management` outputs (workspace, DCR and identity IDs) through remote state.
