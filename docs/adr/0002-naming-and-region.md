@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-27
+- **Amended:** 2026-12-01 by ADR-0003 (management group hierarchy)
 
 ## Context
 
@@ -37,3 +38,16 @@ Resource names and management group IDs are hard or impossible to change after c
 
 - **Free-form names:** rejected; can't be validated or reasoned about at scale.
 - **No intermediate root (`mg-alz`):** rejected; policy and role assignments would have to sit on the Tenant Root Group, which can't be scoped down later.
+
+## Amendment 1 (2026-12-01, ADR-0003): management group hierarchy
+
+The current ALZ library (`platform/alz@2026.04.2`) has 12 management groups; the table above has 10. Reconciled as follows:
+
+| ID | Parent | Change |
+|---|---|---|
+| `mg-security` | `mg-platform` | **Added.** Part of current ALZ; empty management groups cost nothing |
+| `local` (ALZ ID) | `landingzones` | **Not adopted.** Its only assignment targets Azure Local disconnected operations (on-premises); nothing hybrid is in scope |
+
+Resulting hierarchy: 11 management groups, all with the `mg-` prefix. ALZ archetypes map to our IDs through the architecture definition in `lib/alz/`.
+
+The required tags are enforced by a custom policy in `lib/alz/` (ADR-0003 D5).

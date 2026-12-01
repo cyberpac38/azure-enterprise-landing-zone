@@ -1,11 +1,9 @@
-Architecture Decision Log
-Decision 001
-Question: Should the project use Microsoft's Azure Landing Zone architecture or a custom architecture?
+# Architecture decision log
 
-Options:
+Index only. Each decision lives in its ADR under [`docs/adr/`](../adr/).
 
-Microsoft Azure Landing Zone (ALZ)
-Custom Landing Zone
-Decision: Pending
-
-Reason: Pending
+| ADR | Title | Status | Date |
+|---|---|---|---|
+| [0001](../adr/0001-repository-strategy.md) | Repository strategy | Accepted, amended 2026-12-01 | 2026-11-27 |
+| [0002](../adr/0002-naming-and-region.md) | Naming convention and primary region | Accepted, amended 2026-12-01 | 2026-11-27 |
+| [0003](../adr/0003-landing-zone-architecture.md) | Landing zone architecture and implementation approach | Accepted | 2026-12-01 |
