@@ -14,8 +14,10 @@ Subscription, tenant, principal and client IDs are redacted (`<guid>`). Raw outp
 | 3b. Apply | 2026-12-02 | Saved 2b plan applied | `Apply complete! Resources: 17 added, 0 changed, 0 destroyed.` |
 | 3c. Post-apply | 2026-12-02 | Drift plan, git ignore, validator | drift 0; V3 FAIL and OIDC checks OPEN as expected before migration |
 | 4. State migration | 2026-12-02 | Backend enabled, `init -migrate-state` | 17 resources in remote state, drift 0, lease available, local state removed |
-| 5. GitHub variables | 2026-12-02 | 4 repository variables, 0 secrets | Pending |
-| 6. OIDC smoke tests | | PR run (V6 plan, V5a, V7), dispatch on `main` (V6 apply) | Pending |
+| 5. GitHub variables | 2026-12-02 | 4 repository variables, 0 secrets | 4 variables, each matches its source; 0 secrets |
+| 6. OIDC smoke tests (first run) | 2026-12-02 | PR run on PR #4 | Failed: GitHub issued an immutable-ID subject the credentials did not match (see defects); V7 result invalid |
+| 6e. Subject fix | | Credentials bound to owner and repository IDs; re-plan, local apply, PR re-run | Pending |
+| 6d. Dispatch on `main` | | V6 apply identity through the protected environment | Pending |
 
 ## Checkov decisions (owner, 2026-12-01)
 
@@ -69,3 +71,6 @@ RESULT: OPEN (2 open)
 | Step 2 | Plan text masking missed the base64 data-source ID | Masking extended; evidence never includes it |
 | Step 3 review | GitHub auto-creates an unprotected environment when a job first names it | `production` created with protection before the apply identity existed |
 | Step 3 review | Validator V8 matched its own search pattern once committed | Validator excludes its own file from that grep |
+| Step 6 PR run | GitHub now issues OIDC subjects with immutable IDs (`repo:<owner>@<owner_id>/<repo>@<repo_id>:...`); both credentials used the classic `repo:<owner>/<repo>:...` form, so the plan login was refused with AADSTS700213 | Subjects built from the owner and repository IDs (also blocks takeover through a renamed or re-created repository); V4 reads the IDs from the GitHub API |
+| Step 6 PR run | V7 matched `AADSTS70021` as a substring of `AADSTS700213` and reported PASS although every subject was failing | Exact error-code match, the presented subject must be the PR subject, and V7 runs only after the plan identity logged in successfully in the same run |
+| Step 6 PR run | Validator reported `FAIL null\|null` for V6 apply before any dispatch run existed | Treated as OPEN |

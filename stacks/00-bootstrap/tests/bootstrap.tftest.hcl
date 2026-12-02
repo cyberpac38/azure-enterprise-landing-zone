@@ -48,11 +48,11 @@ run "design_matches_wp1_plan" {
     error_message = "W3: delete lock"
   }
   assert {
-    condition     = azurerm_federated_identity_credential.plan_pull_request.subject == "repo:cyberpac38/azure-enterprise-landing-zone:pull_request"
+    condition     = azurerm_federated_identity_credential.plan_pull_request.subject == "repo:cyberpac38@174574251/azure-enterprise-landing-zone@1473622565:pull_request"
     error_message = "W2: plan identity only for pull requests"
   }
   assert {
-    condition     = azurerm_federated_identity_credential.apply_environment.subject == "repo:cyberpac38/azure-enterprise-landing-zone:environment:production"
+    condition     = azurerm_federated_identity_credential.apply_environment.subject == "repo:cyberpac38@174574251/azure-enterprise-landing-zone@1473622565:environment:production"
     error_message = "W2: apply identity only for the production environment"
   }
   assert {

@@ -31,9 +31,10 @@ ls stacks/00-bootstrap/terraform.tfstate* >/dev/null 2>&1 && fail "V3 local terr
 [ "$(az storage blob exists --auth-mode login --account-name $SA -c tfstate-00-bootstrap -n 00-bootstrap.tfstate --query exists -o tsv 2>/dev/null)" = true ] \
   && pass "V3 remote state blob exists" || fail "V3 remote state blob missing"
 
-# V4 federated credentials
+# V4 federated credentials (GitHub subject format: repo:<owner>@<owner_id>/<repo>@<repo_id>:<context>)
+IDS=$(gh api "repos/$REPO_SLUG" --jq '"\(.owner.login)@\(.owner.id)/\(.name)@\(.id)"' 2>/dev/null)
 for p in plan:pull_request apply:environment:production; do
-  id=${p%%:*}; want="repo:$REPO_SLUG:${p#*:}"; name=id-github-$id-prod-eus2-001
+  id=${p%%:*}; want="repo:$IDS:${p#*:}"; name=id-github-$id-prod-eus2-001
   fc=$(az identity federated-credential list -g $RG --identity-name $name -o json 2>/dev/null)
   n=$(echo "$fc" | jq length); s=$(echo "$fc" | jq -r '.[0].subject'); i=$(echo "$fc" | jq -r '.[0].issuer'); a=$(echo "$fc" | jq -r '.[0].audiences|join(",")')
   [ "$n" = 1 ] && [ "$s" = "$want" ] && [ "$i" = https://token.actions.githubusercontent.com ] && [ "$a" = api://AzureADTokenExchange ] \
@@ -62,7 +63,7 @@ if [ -z "$pr_run" ]; then open "V5a/V6/V7 no pull_request run of oidc-smoke yet"
   echo "$jobs" | grep -q '^V7 apply identity must be refused on a PR|success$' && pass "V7 apply identity refused on PR (run $pr_run)" || fail "V7 job not successful"
 fi
 d_run=$(gh run list -R $REPO_SLUG --workflow oidc-smoke.yml --event workflow_dispatch --branch main -L 1 --json databaseId,conclusion -q '.[0] | "\(.databaseId)|\(.conclusion)"' 2>/dev/null)
-case "$d_run" in *"|success") pass "V6 apply identity via production environment (run ${d_run%%|*})";; "") open "V6 no workflow_dispatch run on main yet";; *) fail "V6 apply run ${d_run}";; esac
+case "$d_run" in *"|success") pass "V6 apply identity via production environment (run ${d_run%%|*})";; ""|"null|null") open "V6 no workflow_dispatch run on main yet";; *) fail "V6 apply run ${d_run}";; esac
 
 # V8 no secrets
 [ -z "$(gh secret list -R $REPO_SLUG 2>/dev/null)" ] && pass "V8 no GitHub Actions secrets" || fail "V8 repository has secrets"

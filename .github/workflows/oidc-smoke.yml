@@ -44,9 +44,12 @@ jobs:
   apply-identity-from-pr:
     name: "V7 apply identity must be refused on a PR"
     if: github.event_name == 'pull_request'
+    # Runs only after the plan identity logged in with this run's PR subject, which proves the
+    # subject format matches; a refusal here is then caused by the subject, not by a format mismatch.
+    needs: plan-identity
     runs-on: ubuntu-latest
     steps:
-      - name: V7 exchange a PR token for the apply identity (must fail with AADSTS70021)
+      - name: V7 exchange a PR token for the apply identity (must be refused, no matching credential)
         env:
           APPLY_ID: ${{ vars.AZURE_CLIENT_ID_APPLY }}
           TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
@@ -58,9 +61,14 @@ jobs:
                --federated-token "$TOKEN" --allow-no-subscriptions -o none 2> err.txt; then
             echo "::error::V7 FAIL: a pull request obtained the apply identity"; exit 1
           fi
-          grep -o "AADSTS70021[^.]*" err.txt || true
-          grep -q "AADSTS70021" err.txt && echo "V7 PASS: refused, no matching federated credential for the PR subject" \
-            || { cat err.txt; echo "::error::V7 OPEN: refused for an unexpected reason"; exit 1; }
+          CODE=$(grep -oE 'AADSTS[0-9]+' err.txt | head -1)
+          SUBJ=$(grep -oE "subject '[^']*'" err.txt | head -1)
+          echo "code=$CODE $SUBJ"
+          if { [ "$CODE" = AADSTS700213 ] || [ "$CODE" = AADSTS70021 ]; } && echo "$SUBJ" | grep -q ":pull_request'$"; then
+            echo "V7 PASS: refused, no federated credential on the apply identity matches the PR subject"
+          else
+            cat err.txt; echo "::error::V7 OPEN: refused for an unexpected reason"; exit 1
+          fi
 
   apply-identity:
     name: "V6 apply identity login via production environment"

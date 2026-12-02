@@ -5,6 +5,12 @@ locals {
   oidc_issuer        = "https://token.actions.githubusercontent.com"
   oidc_audience      = ["api://AzureADTokenExchange"]
 
+  # GitHub issues subjects with immutable IDs: repo:<owner>@<owner_id>/<repo>@<repo_id>:<context>.
+  # Binding to the IDs means a renamed or re-created repository with the same name cannot use these identities.
+  oidc_subject_prefix = format("repo:%s@%s/%s@%s",
+    split("/", var.github_repository)[0], var.github_owner_id,
+  split("/", var.github_repository)[1], var.github_repository_id)
+
   # ADR-0002 required tags
   tags = {
     owner       = var.tag_owner
@@ -103,7 +109,7 @@ resource "azurerm_federated_identity_credential" "plan_pull_request" {
   user_assigned_identity_id = azurerm_user_assigned_identity.github["plan"].id
   audience                  = local.oidc_audience
   issuer                    = local.oidc_issuer
-  subject                   = "repo:${var.github_repository}:pull_request"
+  subject                   = "${local.oidc_subject_prefix}:pull_request"
 }
 
 resource "azurerm_federated_identity_credential" "apply_environment" {
@@ -111,7 +117,7 @@ resource "azurerm_federated_identity_credential" "apply_environment" {
   user_assigned_identity_id = azurerm_user_assigned_identity.github["apply"].id
   audience                  = local.oidc_audience
   issuer                    = local.oidc_issuer
-  subject                   = "repo:${var.github_repository}:environment:${var.github_environment}"
+  subject                   = "${local.oidc_subject_prefix}:environment:${var.github_environment}"
 }
 
 # ---------------------------------------------------------------- role assignments (WP1 section 5)
