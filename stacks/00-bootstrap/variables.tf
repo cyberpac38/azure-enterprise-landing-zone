@@ -1,5 +1,5 @@
 variable "subscription_id" {
-  type        = string
+  type = string
   description = "Subscription 1 (platform). Supplied via TF_VAR_subscription_id or a gitignored *.tfvars, never committed."
 
   validation {
