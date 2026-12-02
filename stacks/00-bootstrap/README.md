@@ -40,3 +40,16 @@ State resource group, account and container names; client and principal IDs of b
 ## Deploy / destroy
 
 Initial deploy and migration: WP1 steps in `docs/validation/wp1/README.md`. Destroy: migrate state back to local (comment the backend block, `terraform init -migrate-state`), then `terraform destroy`.
+
+## Local plan (owner only)
+
+The stack needs three values that are never committed:
+
+```bash
+export TF_VAR_subscription_id=$(az account show --query id -o tsv)
+export TF_VAR_tag_owner=cyber38
+export TF_VAR_state_owner_object_id=$(az ad signed-in-user show --query id -o tsv)
+terraform plan -lock=false
+```
+
+`state_owner_object_id` is explicit (WP2) so that a plan run by anyone else, including CI, never proposes moving the owner's state access to the caller. CI reads it from the repository variable `AZURE_STATE_OWNER_OBJECT_ID`.
