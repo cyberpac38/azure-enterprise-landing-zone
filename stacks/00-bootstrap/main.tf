@@ -49,7 +49,7 @@ resource "azurerm_management_lock" "tfstate" {
 }
 
 resource "azurerm_storage_account" "tfstate" {
-  # Checkov exceptions approved by the owner 2026-12-01 (WP1 Step 1). CKV2_AZURE_21 is deferred to WP3, not skipped.
+  # Checkov exceptions approved by the owner 2026-12-01 (WP1 Step 1). CKV2_AZURE_21 is deferred to WP3 (see the containers below).
   #checkov:skip=CKV_AZURE_59:Public endpoint needed for GitHub-hosted runners (no fixed IPs, no VNet until WP5); compensated by Entra-only auth, no shared keys, no anonymous access
   #checkov:skip=CKV2_AZURE_33:Private endpoint needs a VNet, private DNS and a self-hosted runner; not available in WP1 and outside the US$25 budget
   #checkov:skip=CKV_AZURE_206:LRS chosen for cost; state is protected by blob versioning and 7-day soft delete
@@ -86,6 +86,8 @@ resource "azurerm_storage_account" "tfstate" {
 }
 
 resource "azurerm_storage_container" "state" {
+  # Deferred by the owner 2026-12-01 (WP1 Step 1); skipped here only so CI can enforce checkov (WP2). Remove in WP3.
+  #checkov:skip=CKV2_AZURE_21:Deferred to WP3. Blob read logging needs the Log Analytics workspace that WP3 creates
   for_each = var.state_containers
 
   name                  = each.value
