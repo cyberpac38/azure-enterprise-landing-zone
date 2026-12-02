@@ -1,0 +1,163 @@
+data "azurerm_client_config" "current" {}
+
+locals {
+  subscription_scope = "/subscriptions/${var.subscription_id}"
+  oidc_issuer        = "https://token.actions.githubusercontent.com"
+  oidc_audience      = ["api://AzureADTokenExchange"]
+
+  # ADR-0002 required tags
+  tags = {
+    owner       = var.tag_owner
+    environment = "prod"
+    workload    = "platform"
+    cost-center = var.tag_cost_center
+    managed-by  = "terraform"
+    repository  = var.github_repository
+  }
+}
+
+# ---------------------------------------------------------------- state storage
+
+resource "azurerm_resource_group" "tfstate" {
+  name     = "rg-tfstate-prod-eus2-001"
+  location = var.location
+  tags     = local.tags
+}
+
+resource "azurerm_management_lock" "tfstate" {
+  name       = "lock-tfstate-cannotdelete"
+  scope      = azurerm_resource_group.tfstate.id
+  lock_level = "CanNotDelete"
+  notes      = "Terraform state for all stacks. Remove only via the WP1 rollback procedure."
+
+  # Created last and destroyed first, so a planned `terraform destroy` removes the lock
+  # before it tries to delete anything inside the resource group.
+  depends_on = [
+    azurerm_storage_account.tfstate,
+    azurerm_storage_container.state,
+    azurerm_user_assigned_identity.github,
+    azurerm_federated_identity_credential.plan_pull_request,
+    azurerm_federated_identity_credential.apply_environment,
+    azurerm_role_assignment.this,
+  ]
+}
+
+resource "azurerm_storage_account" "tfstate" {
+  # Checkov exceptions approved by the owner 2026-12-01 (WP1 Step 1). CKV2_AZURE_21 is deferred to WP3, not skipped.
+  #checkov:skip=CKV_AZURE_59:Public endpoint needed for GitHub-hosted runners (no fixed IPs, no VNet until WP5); compensated by Entra-only auth, no shared keys, no anonymous access
+  #checkov:skip=CKV2_AZURE_33:Private endpoint needs a VNet, private DNS and a self-hosted runner; not available in WP1 and outside the US$25 budget
+  #checkov:skip=CKV_AZURE_206:LRS chosen for cost; state is protected by blob versioning and 7-day soft delete
+  #checkov:skip=CKV_AZURE_33:Queue service is not used by this account
+  #checkov:skip=CKV2_AZURE_1:Microsoft-managed keys; a customer-managed key needs Key Vault, key rotation and cost not justified for Terraform state in a lab
+  name                     = var.storage_account_name
+  resource_group_name      = azurerm_resource_group.tfstate.name
+  location                 = azurerm_resource_group.tfstate.location
+  account_kind             = "StorageV2"
+  account_tier             = "Standard"
+  account_replication_type = "LRS" # state is versioned and soft-deleted; GRS not justified in a US$25 lab
+
+  min_tls_version                 = "TLS1_2"
+  https_traffic_only_enabled      = true
+  shared_access_key_enabled       = false # Entra ID only (WP1 W3)
+  default_to_oauth_authentication = true
+  allow_nested_items_to_be_public = false
+  public_network_access           = "Enabled" # GitHub-hosted runners (WP1 W4); compensated by Entra-only auth
+  local_user_enabled              = false     # no SFTP/NFS local-user credentials: Entra ID is the only access path
+
+  blob_properties {
+    versioning_enabled = true
+
+    delete_retention_policy {
+      days = 7
+    }
+
+    container_delete_retention_policy {
+      days = 7
+    }
+  }
+
+  tags = local.tags
+}
+
+resource "azurerm_storage_container" "state" {
+  for_each = var.state_containers
+
+  name                  = each.value
+  storage_account_id    = azurerm_storage_account.tfstate.id # management plane: no data-plane role needed to create
+  container_access_type = "private"
+}
+
+# ---------------------------------------------------------------- OIDC identities (WP1 W1, W2)
+
+resource "azurerm_user_assigned_identity" "github" {
+  for_each = toset(["plan", "apply"])
+
+  name                = "id-github-${each.key}-prod-eus2-001"
+  resource_group_name = azurerm_resource_group.tfstate.name
+  location            = azurerm_resource_group.tfstate.location
+  tags                = local.tags
+}
+
+resource "azurerm_federated_identity_credential" "plan_pull_request" {
+  name                      = "github-pull-request"
+  user_assigned_identity_id = azurerm_user_assigned_identity.github["plan"].id
+  audience                  = local.oidc_audience
+  issuer                    = local.oidc_issuer
+  subject                   = "repo:${var.github_repository}:pull_request"
+}
+
+resource "azurerm_federated_identity_credential" "apply_environment" {
+  name                      = "github-environment-${var.github_environment}"
+  user_assigned_identity_id = azurerm_user_assigned_identity.github["apply"].id
+  audience                  = local.oidc_audience
+  issuer                    = local.oidc_issuer
+  subject                   = "repo:${var.github_repository}:environment:${var.github_environment}"
+}
+
+# ---------------------------------------------------------------- role assignments (WP1 section 5)
+# Nothing here is scoped to a management group or Tenant Root (ADR-0003 D7; MG roles come in WP4).
+
+locals {
+  role_assignments = {
+    plan_reader = {
+      principal_id = azurerm_user_assigned_identity.github["plan"].principal_id
+      principal    = "ServicePrincipal"
+      role         = "Reader"
+      scope        = local.subscription_scope
+    }
+    plan_state_reader = {
+      principal_id = azurerm_user_assigned_identity.github["plan"].principal_id
+      principal    = "ServicePrincipal"
+      role         = "Storage Blob Data Reader"
+      scope        = azurerm_storage_account.tfstate.id
+    }
+    apply_contributor = {
+      principal_id = azurerm_user_assigned_identity.github["apply"].principal_id
+      principal    = "ServicePrincipal"
+      role         = "Contributor"
+      scope        = local.subscription_scope
+    }
+    apply_state = {
+      principal_id = azurerm_user_assigned_identity.github["apply"].principal_id
+      principal    = "ServicePrincipal"
+      role         = "Storage Blob Data Contributor"
+      scope        = azurerm_storage_account.tfstate.id
+    }
+    owner_state = {
+      principal_id = data.azurerm_client_config.current.object_id
+      principal    = "User"
+      role         = "Storage Blob Data Contributor"
+      scope        = azurerm_storage_account.tfstate.id
+    }
+  }
+}
+
+resource "azurerm_role_assignment" "this" {
+  for_each = local.role_assignments
+
+  scope                = each.value.scope
+  role_definition_name = each.value.role
+  principal_id         = each.value.principal_id
+  principal_type       = each.value.principal
+  description          = "WP1 ${each.key} (ADR-0003 D7)"
+}
