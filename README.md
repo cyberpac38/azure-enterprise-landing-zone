@@ -1,6 +1,6 @@
 # Azure Enterprise Landing Zone
 
-> Status: Phase 4 complete (architecture decided, [ADR-0003](docs/adr/0003-landing-zone-architecture.md)). No Azure resources deployed from this repo yet.
+> Status: Phase 5 in progress. WP1 deployed remote state and the OIDC pipeline identities ([evidence](docs/validation/wp1/README.md)); the management group and policy layers are not deployed yet.
 
 ## Business problem
 
@@ -41,4 +41,4 @@ Azure Landing Zone architecture (Microsoft ALZ) with a tailored policy set, impl
 | 2. Azure subscription validation | Closed |
 | 3. Repository initialisation | Closed |
 | 4. Architecture design | Closed: [ADR-0003](docs/adr/0003-landing-zone-architecture.md) |
-| 5. Implementation (WP0–WP7) | WP0 in progress |
+| 5. Implementation (WP0–WP7) | WP0 closed; WP1 in validation |

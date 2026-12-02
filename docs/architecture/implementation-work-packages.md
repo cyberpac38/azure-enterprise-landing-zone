@@ -11,7 +11,7 @@ Derived from [ADR-0003](../adr/0003-landing-zone-architecture.md). Rules for eve
 | WP | Name | Depends on | Creates in Azure | Expected cost/month |
 |---|---|---|---|---|
 | WP0 | Repository restructure | ADR-0003 accepted | Nothing | US$0 |
-| WP1 | Bootstrap: state and OIDC | WP0 | Storage account, Entra app + federated credentials, role assignments | < US$1 |
+| WP1 | Bootstrap: state and OIDC | WP0 | Storage account, 2 user-assigned identities + federated credentials, role assignments | < US$1 |
 | WP2 | CI pipeline | WP1 | Nothing | US$0 (GitHub Actions minutes on a public repo) |
 | WP3 | Management | WP2 | Log Analytics (daily cap), DCRs, user-assigned identity, activity-log diagnostic setting | ≤ US$5 at the cap |
 | WP4 | ALZ core | WP3 | 11 MGs, tailored policy, subscription placement | US$0 |
@@ -35,10 +35,10 @@ Derived from [ADR-0003](../adr/0003-landing-zone-architecture.md). Rules for eve
 | | |
 |---|---|
 | Objective | Remote state and a secretless pipeline identity |
-| Deliverables | `stacks/00-bootstrap`: storage account `sttfstateprodeus2001` (LRS, TLS 1.2, no shared key if feasible, blob versioning, soft delete), container per stack; Entra application with federated credentials for `main` and pull requests; role assignments per *Deployment identity* below. Applied locally once; its own state migrated into the account |
-| Acceptance | `terraform init` on an empty test stack uses remote state; a workflow logs in with OIDC (`azure/login`) with no client secret anywhere in the repo or GitHub secrets; Tenant Root roles still present (removed in WP4) |
+| Deliverables | `stacks/00-bootstrap`: storage account `stlztfstateprodeus2001` (Standard LRS, TLS 1.2, shared keys and local users disabled, no anonymous access, blob versioning, 7-day blob and container soft delete), one container per stack, CanNotDelete lock; two user-assigned managed identities with GitHub federated credentials (plan: pull requests, Reader + Storage Blob Data Reader; apply: `production` environment only, Contributor on subscription 1 + Storage Blob Data Contributor); protected GitHub environment `production`. Applied locally once; its own state migrated into the account. Evidence: `docs/validation/wp1/` |
+| Acceptance | `scripts/wp1-validate.sh` PASS: remote state in use; OIDC login works for both identities from GitHub Actions; a pull request can neither obtain the apply identity (AADSTS70021) nor write state; no secrets in the repo or in GitHub; Tenant Root roles still present (removed in WP4) |
 | Cost line | Storage account, LRS, a few MB of state: cents per month |
-| Rollback | `terraform destroy` of 00 after migrating state back to local; delete the Entra app |
+| Rollback | Migrate state back to local, then `terraform destroy` of 00 (the lock is destroyed first); delete the GitHub variables and the `production` environment |
 
 **Deployment identity** (ADR-0003 D7, confirmed by the owner 2026-12-01):
 
@@ -47,8 +47,8 @@ Derived from [ADR-0003](../adr/0003-landing-zone-architecture.md). Rules for eve
 | Management Group Contributor | `mg-alz` | MGs and subscription placement |
 | Resource Policy Contributor | `mg-alz` | Policy definitions and assignments |
 | Role Based Access Control Administrator, conditioned to the E4 allow-list | `mg-alz` | Role assignments for the 2 policy identities |
-| Contributor | **each subscription only**; never a management group, never Tenant Root | Deploying resources in WP3, WP5 and WP6 |
-| Storage Blob Data Contributor | state container | Terraform state with Entra auth |
+| Contributor | **each subscription only**; never a management group, never Tenant Root | Deploying resources in WP3, WP5 and WP6 (subscription 1 granted in WP1) |
+| Storage Blob Data Contributor | state storage account, which holds only the stack containers (granted in WP1) | Terraform state with Entra auth |
 
 This Contributor is the *deployer's* right to create resources in its own subscriptions. It isn't on the allow-list the pipeline may assign to policy identities, and that allow-list still excludes Owner, Contributor and User Access Administrator.
 

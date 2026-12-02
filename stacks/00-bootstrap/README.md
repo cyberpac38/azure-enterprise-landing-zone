@@ -1,23 +1,42 @@
 # 00-bootstrap
 
-**Status:** not started (WP1).
+**Status:** deployed (WP1, 2026-12-02). State migrated into the account it creates.
 
 ## Purpose
 
-Remote state storage account and the GitHub Actions OIDC identity with its role assignments (ADR-0003 D7). Applied locally once, then its state is migrated into the storage account.
+Remote Terraform state for every stack, and the two GitHub Actions OIDC identities the pipeline uses (ADR-0003 D7). This is the only stack applied from a workstation; everything after it runs from the pipeline.
+
+## What it creates (17 resources)
+
+| Resource | Name | Notes |
+|---|---|---|
+| Resource group | `rg-tfstate-prod-eus2-001` | CanNotDelete lock, created last and destroyed first |
+| Storage account | `stlztfstateprodeus2001` | Standard LRS, TLS 1.2, shared keys and local users disabled, no anonymous access, blob versioning, 7-day blob and container soft delete |
+| Containers | `tfstate-00-bootstrap` … `tfstate-40-landing-zones` | One per stack, private |
+| Identity | `id-github-plan-prod-eus2-001` | Federated to `repo:…:pull_request`. Reader on the subscription, Storage Blob Data Reader on the account |
+| Identity | `id-github-apply-prod-eus2-001` | Federated to `repo:…:environment:production` only. Contributor on the subscription, Storage Blob Data Contributor on the account |
+| Role assignment | repository owner | Storage Blob Data Contributor on the account (state migration, break-glass) |
+
+Nothing is assigned at management-group or Tenant Root scope. Management-group roles for the apply identity are granted in WP4.
 
 ## Inputs
 
-Subscription 1, region `eastus2`, GitHub repository and branch names for federated credentials.
+| Variable | Source |
+|---|---|
+| `subscription_id` | `TF_VAR_subscription_id` (never committed) |
+| `tag_owner` | `TF_VAR_tag_owner` |
+| Others | Defaults in `variables.tf` |
 
 ## Outputs
 
-Storage account and container names; pipeline identity client ID.
+State resource group, account and container names; client and principal IDs of both identities. The client IDs are stored as GitHub Actions **variables** (`AZURE_CLIENT_ID_PLAN`, `AZURE_CLIENT_ID_APPLY`, plus `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`). There are no secrets.
 
-## Dependencies
+## Checks
 
-None.
+- `terraform test` (mocked provider, 13 assertions on the design).
+- Checkov: 5 approved exceptions with inline reasons; `CKV2_AZURE_21` (blob read logging) deferred to WP3.
+- `scripts/wp1-validate.sh`: acceptance checks V1–V10, V5a, V7 against the live environment.
 
 ## Deploy / destroy
 
-See the work package and `docs/runbooks/` (written in WP7).
+Initial deploy and migration: WP1 steps in `docs/validation/wp1/README.md`. Destroy: migrate state back to local (comment the backend block, `terraform init -migrate-state`), then `terraform destroy`.

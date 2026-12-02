@@ -1,0 +1,95 @@
+# WP1 acceptance: proves OIDC works for each identity and that a pull request
+# can neither obtain the apply identity (V7) nor write Terraform state (V5a).
+name: oidc-smoke
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/oidc-smoke.yml"
+      - "stacks/00-bootstrap/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  STATE_ACCOUNT: stlztfstateprodeus2001
+  STATE_CONTAINER: tfstate-00-bootstrap
+
+jobs:
+  plan-identity:
+    name: "V6 plan identity login + V5a cannot write state"
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_PLAN }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: V6 login works
+        run: az account show --query "{name:name, user:user.type}" -o table
+      - name: V5a state write must be refused
+        run: |
+          echo "probe" > probe.txt
+          # Positive control: the same identity can read state, so a refused write below is
+          # an authorization decision, not a network, sign-in or naming problem.
+          [ "$(az storage blob exists --auth-mode login --account-name "$STATE_ACCOUNT" -c "$STATE_CONTAINER" \
+               -n 00-bootstrap.tfstate --query exists -o tsv)" = true ] \
+            || { echo "::error::V5a OPEN: plan identity cannot read state (control failed)"; exit 1; }
+          echo "V5a control: plan identity can read 00-bootstrap.tfstate"
+          if az storage blob upload --auth-mode login --account-name "$STATE_ACCOUNT" \
+               -c "$STATE_CONTAINER" -n "v5a-probe-${{ github.run_id }}.txt" -f probe.txt --only-show-errors 2> err.txt; then
+            echo "::error::V5a FAIL: plan identity could write to Terraform state"; exit 1
+          fi
+          cat err.txt
+          # Azure CLI rewrites the service's 403 (AuthorizationPermissionMismatch) as its own permissions message.
+          if grep -qE "AuthorizationPermissionMismatch|You do not have the required permissions needed to perform this operation" err.txt; then
+            echo "V5a PASS: write refused by RBAC (read allowed, write denied)"
+          else
+            echo "::error::V5a OPEN: upload failed for a reason other than RBAC"; exit 1
+          fi
+
+  apply-identity-from-pr:
+    name: "V7 apply identity must be refused on a PR"
+    if: github.event_name == 'pull_request'
+    # Runs only after the plan identity logged in with this run's PR subject, which proves the
+    # subject format matches; a refusal here is then caused by the subject, not by a format mismatch.
+    needs: plan-identity
+    runs-on: ubuntu-latest
+    steps:
+      - name: V7 exchange a PR token for the apply identity (must be refused, no matching credential)
+        env:
+          APPLY_ID: ${{ vars.AZURE_CLIENT_ID_APPLY }}
+          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+        run: |
+          [ -n "$APPLY_ID" ] && [ -n "$TENANT_ID" ] || { echo "::error::V7 OPEN: variables missing"; exit 1; }
+          TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+                  "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
+          if az login --service-principal -u "$APPLY_ID" --tenant "$TENANT_ID" \
+               --federated-token "$TOKEN" --allow-no-subscriptions -o none 2> err.txt; then
+            echo "::error::V7 FAIL: a pull request obtained the apply identity"; exit 1
+          fi
+          CODE=$(grep -oE 'AADSTS[0-9]+' err.txt | head -1)
+          SUBJ=$(grep -oE "subject '[^']*'" err.txt | head -1)
+          echo "code=$CODE $SUBJ"
+          if { [ "$CODE" = AADSTS700213 ] || [ "$CODE" = AADSTS70021 ]; } && echo "$SUBJ" | grep -q ":pull_request'$"; then
+            echo "V7 PASS: refused, no federated credential on the apply identity matches the PR subject"
+          else
+            cat err.txt; echo "::error::V7 OPEN: refused for an unexpected reason"; exit 1
+          fi
+
+  apply-identity:
+    name: "V6 apply identity login via production environment"
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID_APPLY }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: V6 login works
+        run: az account show --query "{name:name, user:user.type}" -o table
