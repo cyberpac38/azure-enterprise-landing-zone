@@ -1,5 +1,3 @@
-data "azurerm_client_config" "current" {}
-
 locals {
   subscription_scope = "/subscriptions/${var.subscription_id}"
   oidc_issuer        = "https://token.actions.githubusercontent.com"
@@ -154,7 +152,7 @@ locals {
       scope        = azurerm_storage_account.tfstate.id
     }
     owner_state = {
-      principal_id = data.azurerm_client_config.current.object_id
+      principal_id = var.state_owner_object_id # explicit, never the caller: CI plans run as the plan identity
       principal    = "User"
       role         = "Storage Blob Data Contributor"
       scope        = azurerm_storage_account.tfstate.id
