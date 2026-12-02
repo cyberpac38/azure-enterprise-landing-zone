@@ -1,0 +1,281 @@
+# WP2: every pull request is checked before merge; only reviewed code on main,
+# approved in the `production` environment, can change Azure.
+# Public repository: logs, job summaries and artifacts are public. Plan files are never uploaded;
+# only ID-free "<actions> <address>" summaries are (scripts/plan-summary.sh).
+name: terraform-ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  TF_VERSION: "1.17.2"
+  TFLINT_VERSION: "v0.66.0"
+  CHECKOV_VERSION: "3.3.30"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      stacks: ${{ steps.detect.outputs.stacks }}
+      apply_stacks: ${{ steps.detect.outputs.apply_stacks }}
+      any: ${{ steps.detect.outputs.any }}
+      any_apply: ${{ steps.detect.outputs.any_apply }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Detect changed stacks
+        id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: bash scripts/ci-changed-stacks.sh >> "$GITHUB_OUTPUT"
+
+  selftest:
+    name: selftest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Plan summary and compare self-test
+        run: bash scripts/tests/plan-tools.test.sh
+
+  static:
+    name: static (${{ matrix.stack }})
+    needs: changes
+    if: needs.changes.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ${{ fromJSON(needs.changes.outputs.stacks) }}
+    defaults:
+      run:
+        working-directory: stacks/${{ matrix.stack }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6 # v4
+        with:
+          tflint_version: ${{ env.TFLINT_VERSION }}
+      - name: fmt
+        run: terraform fmt -check -recursive -diff
+      - name: init (no backend)
+        run: terraform init -backend=false
+      - name: validate
+        run: terraform validate
+      - name: test
+        run: if [ -d tests ]; then terraform test; else echo "No tests in this stack."; fi
+      - name: tflint
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+      - name: checkov
+        run: |
+          pipx install --quiet "checkov==${CHECKOV_VERSION}"
+          checkov -d . --framework terraform --compact --quiet --skip-path .terraform
+
+  plan:
+    name: plan (${{ matrix.stack }})
+    needs: [changes, static]
+    # Fork pull requests get no OIDC token: they run static checks only.
+    if: >-
+      github.event_name == 'pull_request' &&
+      needs.changes.outputs.any == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: ${{ fromJSON(needs.changes.outputs.stacks) }}
+    defaults:
+      run:
+        working-directory: stacks/${{ matrix.stack }}
+    env:
+      STACK: ${{ matrix.stack }}
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_PLAN }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tag_owner: ${{ vars.TAG_OWNER }}
+      TF_VAR_state_owner_object_id: ${{ vars.AZURE_STATE_OWNER_OBJECT_ID }}
+    steps:
+      - name: Mask identifiers in later output
+        working-directory: .
+        run: |
+          echo "::add-mask::${ARM_TENANT_ID}"
+          echo "::add-mask::${ARM_SUBSCRIPTION_ID}"
+          echo "::add-mask::${ARM_CLIENT_ID}"
+          echo "::add-mask::${TF_VAR_state_owner_object_id}"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: init
+        run: terraform init -input=false -no-color 2>&1 | bash "$GITHUB_WORKSPACE/scripts/ci-mask.sh"
+      - name: plan (read-only, no state lock)
+        run: |
+          set +e
+          terraform plan -lock=false -input=false -no-color -detailed-exitcode -out=tfplan > plan.log 2>&1
+          rc=$?
+          set -e
+          bash "$GITHUB_WORKSPACE/scripts/ci-mask.sh" < plan.log
+          if [ "$rc" -eq 1 ]; then echo "::error::terraform plan failed"; rm -f tfplan plan.log; exit 1; fi
+          terraform show -json tfplan | bash "$GITHUB_WORKSPACE/scripts/plan-summary.sh" > "$RUNNER_TEMP/plan-summary-${STACK}.txt"
+          {
+            echo "### Plan: \`${STACK}\`"
+            if [ "$STACK" = 00-bootstrap ]; then echo "_Plan only. This stack is applied locally by the owner, never by CI._"; fi
+            echo
+            grep -E '^(Plan:|No changes\.)' plan.log || true
+            echo
+            echo '```'
+            if [ -s "$RUNNER_TEMP/plan-summary-${STACK}.txt" ]; then cat "$RUNNER_TEMP/plan-summary-${STACK}.txt"; else echo "(no changes)"; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f tfplan plan.log
+      - name: Upload ID-free plan summary (reviewed plan for the apply comparison)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plan-summary-${{ matrix.stack }}
+          path: ${{ runner.temp }}/plan-summary-${{ matrix.stack }}.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  ci-result:
+    name: ci-result
+    needs: [changes, selftest, static, plan]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Every needed job passed (skipped only where the design skips it)
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          SELFTEST: ${{ needs.selftest.result }}
+          STATIC: ${{ needs.static.result }}
+          PLAN: ${{ needs.plan.result }}
+        run: |
+          echo "changes=$CHANGES selftest=$SELFTEST static=$STATIC plan=$PLAN"
+          [ "$CHANGES" = success ] && [ "$SELFTEST" = success ] || exit 1
+          for r in "$STATIC" "$PLAN"; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done
+
+  apply:
+    name: apply (${{ matrix.stack }})
+    needs: [changes, selftest, static]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.any_apply == 'true' &&
+      needs.selftest.result == 'success' &&
+      needs.static.result == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: tf-apply-${{ matrix.stack }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+      pull-requests: read
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        stack: ${{ fromJSON(needs.changes.outputs.apply_stacks) }}
+    defaults:
+      run:
+        working-directory: stacks/${{ matrix.stack }}
+    env:
+      STACK: ${{ matrix.stack }}
+      REPO: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_APPLY }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_tag_owner: ${{ vars.TAG_OWNER }}
+      TF_VAR_state_owner_object_id: ${{ vars.AZURE_STATE_OWNER_OBJECT_ID }}
+    steps:
+      - name: Mask identifiers in later output
+        working-directory: .
+        run: |
+          echo "::add-mask::${ARM_TENANT_ID}"
+          echo "::add-mask::${ARM_SUBSCRIPTION_ID}"
+          echo "::add-mask::${ARM_CLIENT_ID}"
+          echo "::add-mask::${TF_VAR_state_owner_object_id}"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+      - name: Fetch the plan summary reviewed on the merged PR
+        working-directory: .
+        run: |
+          pr_head=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].head.sha // empty')
+          [ -n "$pr_head" ] || { echo "::error::No merged PR for $GITHUB_SHA. Refusing to apply unreviewed code."; exit 1; }
+          run_id=$(gh api "repos/$REPO/actions/workflows/terraform-ci.yml/runs?event=pull_request&head_sha=$pr_head&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+          [ -n "$run_id" ] || { echo "::error::No successful PR run for head $pr_head."; exit 1; }
+          echo "Reviewed plan comes from PR run $run_id (head $pr_head)."
+          gh run download "$run_id" -R "$REPO" -n "plan-summary-$STACK" -D "$RUNNER_TEMP/pr" \
+            || { echo "::error::PR run $run_id has no plan summary for $STACK."; exit 1; }
+      - name: init
+        run: terraform init -input=false -no-color 2>&1 | bash "$GITHUB_WORKSPACE/scripts/ci-mask.sh"
+      - name: Plan on main and compare with the reviewed plan
+        id: compare
+        run: |
+          set +e
+          terraform plan -input=false -no-color -detailed-exitcode -out=tfplan > plan.log 2>&1
+          rc=$?
+          set -e
+          bash "$GITHUB_WORKSPACE/scripts/ci-mask.sh" < plan.log
+          rm -f plan.log
+          [ "$rc" -ne 1 ] || { echo "::error::terraform plan failed"; exit 1; }
+          terraform show -json tfplan | bash "$GITHUB_WORKSPACE/scripts/plan-summary.sh" > "$RUNNER_TEMP/main.txt"
+          bash "$GITHUB_WORKSPACE/scripts/plan-compare.sh" "$RUNNER_TEMP/pr/plan-summary-${STACK}.txt" "$RUNNER_TEMP/main.txt"
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+      - name: Apply the compared plan
+        if: steps.compare.outputs.rc == '2'
+        run: terraform apply -input=false -no-color tfplan 2>&1 | bash "$GITHUB_WORKSPACE/scripts/ci-mask.sh"
+      - name: Remove plan file
+        if: always()
+        run: rm -f tfplan

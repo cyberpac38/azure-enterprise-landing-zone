@@ -81,3 +81,13 @@ variable "tag_cost_center" {
   description = "Value for the required 'cost-center' tag."
   default     = "lab"
 }
+
+variable "state_owner_object_id" {
+  type        = string
+  description = "Entra object ID of the owner who keeps break-glass Storage Blob Data Contributor on the state account. Supplied via TF_VAR_state_owner_object_id (CI: repository variable AZURE_STATE_OWNER_OBJECT_ID), never committed."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.state_owner_object_id))
+    error_message = "state_owner_object_id must be a GUID."
+  }
+}

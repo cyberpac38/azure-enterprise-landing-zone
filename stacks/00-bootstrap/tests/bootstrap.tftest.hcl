@@ -20,8 +20,9 @@ mock_provider "azurerm" {
 }
 
 variables {
-  subscription_id = "00000000-0000-0000-0000-000000000000"
-  tag_owner       = "test"
+  subscription_id       = "00000000-0000-0000-0000-000000000000"
+  tag_owner             = "test"
+  state_owner_object_id = "00000000-0000-0000-0000-0000000000aa"
 }
 
 run "design_matches_wp1_plan" {
@@ -71,6 +72,11 @@ run "design_matches_wp1_plan" {
     condition     = [for k, v in azurerm_role_assignment.this : k if v.role_definition_name == "Contributor"] == ["apply_contributor"]
     error_message = "Only the apply identity gets Contributor"
   }
+  assert {
+    condition     = azurerm_role_assignment.this["owner_state"].principal_id == var.state_owner_object_id
+    error_message = "Owner state access must come from state_owner_object_id, not from the caller."
+  }
+
   assert {
     condition     = azurerm_storage_account.tfstate.local_user_enabled == false
     error_message = "W3: no storage local users (Entra ID only)"
