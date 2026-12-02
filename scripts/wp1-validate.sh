@@ -62,8 +62,9 @@ if [ -z "$pr_run" ]; then open "V5a/V6/V7 no pull_request run of oidc-smoke yet"
   echo "$jobs" | grep -q '^V6 plan identity login + V5a cannot write state|success$' && pass "V6+V5a plan identity (PR run $pr_run)" || fail "V6/V5a plan identity job not successful"
   echo "$jobs" | grep -q '^V7 apply identity must be refused on a PR|success$' && pass "V7 apply identity refused on PR (run $pr_run)" || fail "V7 job not successful"
 fi
-d_run=$(gh run list -R $REPO_SLUG --workflow oidc-smoke.yml --event workflow_dispatch --branch main -L 1 --json databaseId,conclusion -q '.[0] | "\(.databaseId)|\(.conclusion)"' 2>/dev/null)
-case "$d_run" in *"|success") pass "V6 apply identity via production environment (run ${d_run%%|*})";; ""|"null|null") open "V6 no workflow_dispatch run on main yet";; *) fail "V6 apply run ${d_run}";; esac
+# gh 2.103.3 with --workflow returned no runs for --event workflow_dispatch or --branch main (WP1 Step 6g), so filter in jq
+d_run=$(gh run list -R $REPO_SLUG --workflow oidc-smoke.yml -L 50 --json databaseId,event,headBranch,conclusion -q '[.[] | select(.event=="workflow_dispatch" and .headBranch=="main")][0] | "\(.databaseId)|\(.conclusion)"' 2>/dev/null)
+case "$d_run" in *"|success") pass "V6 apply identity via production environment (run ${d_run%%|*})";; ""|"null|null") open "V6 no workflow_dispatch run on main yet";; *"|") open "V6 dispatch run ${d_run%%|*} still in progress";; *) fail "V6 apply run ${d_run}";; esac
 
 # V8 no secrets
 [ -z "$(gh secret list -R $REPO_SLUG 2>/dev/null)" ] && pass "V8 no GitHub Actions secrets" || fail "V8 repository has secrets"
