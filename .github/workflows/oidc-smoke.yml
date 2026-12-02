@@ -33,13 +33,23 @@ jobs:
       - name: V5a state write must be refused
         run: |
           echo "probe" > probe.txt
+          # Positive control: the same identity can read state, so a refused write below is
+          # an authorization decision, not a network, sign-in or naming problem.
+          [ "$(az storage blob exists --auth-mode login --account-name "$STATE_ACCOUNT" -c "$STATE_CONTAINER" \
+               -n 00-bootstrap.tfstate --query exists -o tsv)" = true ] \
+            || { echo "::error::V5a OPEN: plan identity cannot read state (control failed)"; exit 1; }
+          echo "V5a control: plan identity can read 00-bootstrap.tfstate"
           if az storage blob upload --auth-mode login --account-name "$STATE_ACCOUNT" \
                -c "$STATE_CONTAINER" -n "v5a-probe-${{ github.run_id }}.txt" -f probe.txt --only-show-errors 2> err.txt; then
             echo "::error::V5a FAIL: plan identity could write to Terraform state"; exit 1
           fi
           cat err.txt
-          grep -q "AuthorizationPermissionMismatch" err.txt && echo "V5a PASS: write refused by RBAC" \
-            || { echo "::error::V5a OPEN: upload failed for a reason other than RBAC"; exit 1; }
+          # Azure CLI rewrites the service's 403 (AuthorizationPermissionMismatch) as its own permissions message.
+          if grep -qE "AuthorizationPermissionMismatch|You do not have the required permissions needed to perform this operation" err.txt; then
+            echo "V5a PASS: write refused by RBAC (read allowed, write denied)"
+          else
+            echo "::error::V5a OPEN: upload failed for a reason other than RBAC"; exit 1
+          fi
 
   apply-identity-from-pr:
     name: "V7 apply identity must be refused on a PR"
