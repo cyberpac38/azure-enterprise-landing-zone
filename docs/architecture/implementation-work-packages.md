@@ -71,6 +71,8 @@ This Contributor is the *deployer's* right to create resources in its own subscr
 | Cost line | Ingestion up to the cap (set the cap so the worst case is ≤ US$5/month); activity log ingestion itself is not charged |
 | Rollback | `terraform destroy` of 10 |
 
+**Amended 2026-12-03 (owner decisions DP1-DP6, `docs/validation/wp3/`):** native azurerm resources instead of the module (ADR-0003 Amendment 1); daily cap 0.05 GB; DCRs and AMA identity deferred with their policies; state-account blob logging configured here (CKV2_AZURE_21 for `00-bootstrap`); `prevent_destroy` on the resource group and workspace after the destroy-and-rebuild rehearsal; rehearsal is an owner destroy followed by a CI rebuild.
+
 ## WP4: ALZ core
 
 | | |

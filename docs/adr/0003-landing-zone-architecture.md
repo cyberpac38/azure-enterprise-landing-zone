@@ -156,3 +156,8 @@ Scoring is provisional: the reviewer authored the criteria, predicted B, and sco
 1. **Phase 7 gate:** a plan of the tailored `20-alz-core` configuration shows **no Owner, Contributor or User Access Administrator** role assignment for any policy identity. If one appears for a member whose effect is `Disabled`, that member is removed from our own copy of the set in `lib/alz/` (E4 rule R4).
 2. **Phase 7 gate:** every Owner/Contributor row from E4.2 (`e4-builtin-roles.tsv`) maps to a classified member in E4.5.
 3. The owner's independent A/B/C scores, if recorded, are added to the table above. They do not reopen the decision.
+
+## Amendment 1 (WP3, 2026-12-03, owner decisions DP1 and DP3)
+
+- **Management module (E1 table).** `Azure/avm-ptn-alz-management = 0.10.0` is not used. It requires azurerm `~> 4.35`, while this repository pins azurerm 5.15.0, and its defaults create Log Analytics solutions, data collection rules, an identity and usage telemetry that WP3 does not want. `stacks/10-management` uses native azurerm resources instead: a resource group, the Log Analytics workspace with a daily cap, and two diagnostic settings. `Azure/avm-ptn-alz = 0.23.0` is unaffected (it does not use the azurerm provider).
+- **DCRs and AMA identity (D6).** They are not created in WP3. They are created with the VM, AMA and change-tracking assignments that D6 already defers, in the phase that creates the first VM, with their own cost line.

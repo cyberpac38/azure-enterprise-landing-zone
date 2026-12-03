@@ -48,7 +48,7 @@ resource "azurerm_management_lock" "tfstate" {
 
 # tflint-ignore: azurerm_resources_missing_prevent_destroy # CanNotDelete lock on the RG already blocks deletion (WP1 V2); prevent_destroy would block the documented bootstrap rollback
 resource "azurerm_storage_account" "tfstate" {
-  # Checkov exceptions approved by the owner 2026-12-01 (WP1 Step 1). CKV2_AZURE_21 is deferred to WP3 (see the containers below).
+  # Checkov exceptions approved by the owner 2026-12-01 (WP1 Step 1). CKV2_AZURE_21 is satisfied by stacks/10-management (see the containers below).
   #checkov:skip=CKV_AZURE_59:Public endpoint needed for GitHub-hosted runners (no fixed IPs, no VNet until WP5); compensated by Entra-only auth, no shared keys, no anonymous access
   #checkov:skip=CKV2_AZURE_33:Private endpoint needs a VNet, private DNS and a self-hosted runner; not available in WP1 and outside the US$25 budget
   #checkov:skip=CKV_AZURE_206:LRS chosen for cost; state is protected by blob versioning and 7-day soft delete
@@ -86,8 +86,8 @@ resource "azurerm_storage_account" "tfstate" {
 
 # tflint-ignore: azurerm_resources_missing_prevent_destroy # CanNotDelete lock on the RG already blocks deletion (WP1 V2); prevent_destroy would block the documented bootstrap rollback
 resource "azurerm_storage_container" "state" {
-  # Deferred by the owner 2026-12-01 (WP1 Step 1); skipped here only so CI can enforce checkov (WP2). Remove in WP3.
-  #checkov:skip=CKV2_AZURE_21:Deferred to WP3. Blob read logging needs the Log Analytics workspace that WP3 creates
+  # WP3 DP4 A (owner, 2026-12-03): blob logging is configured in stacks/10-management, which checkov cannot see from this stack.
+  #checkov:skip=CKV2_AZURE_21:Blob read/write/delete logs are sent to law-mgmt-prod-eus2-001 by azurerm_monitor_diagnostic_setting.state_blob in stacks/10-management
   for_each = var.state_containers
 
   name                  = each.value
