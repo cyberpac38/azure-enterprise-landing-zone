@@ -6,7 +6,7 @@
 
 Remote Terraform state for every stack, and the two GitHub Actions OIDC identities the pipeline uses (ADR-0003 D7). This is the only stack applied from a workstation; everything after it runs from the pipeline.
 
-## What it creates (17 resources)
+## What it creates (18 resources)
 
 | Resource | Name | Notes |
 |---|---|---|
@@ -16,6 +16,7 @@ Remote Terraform state for every stack, and the two GitHub Actions OIDC identiti
 | Identity | `id-github-plan-prod-eus2-001` | Federated to `repo:…:pull_request`. Reader on the subscription, Storage Blob Data Reader on the account |
 | Identity | `id-github-apply-prod-eus2-001` | Federated to `repo:…:environment:production` only. Contributor on the subscription, Storage Blob Data Contributor on the account |
 | Role assignment | repository owner | Storage Blob Data Contributor on the account (state migration, break-glass) |
+| Diagnostic setting | `diag-stateblob-to-law-mgmt` | Blob read/write/delete logs to `law-mgmt-prod-eus2-001` (WP3). Inside the lock, so owned here. `state_blob_logging_enabled = false` to rebuild before 10-management exists |
 
 Nothing is assigned at management-group or Tenant Root scope. Management-group roles for the apply identity are granted in WP4.
 

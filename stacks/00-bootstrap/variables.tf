@@ -91,3 +91,9 @@ variable "state_owner_object_id" {
     error_message = "state_owner_object_id must be a GUID."
   }
 }
+
+variable "state_blob_logging_enabled" {
+  type        = bool
+  description = "Send state-account blob logs to law-mgmt-prod-eus2-001 (WP3). false only when rebuilding before 10-management exists."
+  default     = true
+}

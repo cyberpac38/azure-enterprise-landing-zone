@@ -9,10 +9,6 @@ locals {
     repository  = var.github_repository
   }
 
-  # The state account belongs to 00-bootstrap. Its ID is built from known names rather than read with a data
-  # source: the azurerm storage account data source also lists keys, which the Reader plan identity cannot do.
-  state_storage_account_id = "/subscriptions/${var.subscription_id}/resourceGroups/rg-tfstate-prod-eus2-001/providers/Microsoft.Storage/storageAccounts/stlztfstateprodeus2001"
-
   # Every subscription activity-log category. Activity log ingestion into Log Analytics is not charged.
   activity_log_categories = [
     "Administrative", "Security", "ServiceHealth", "Alert",
@@ -56,17 +52,13 @@ resource "azurerm_monitor_diagnostic_setting" "activity_log" {
   }
 }
 
-# WP3 DP4 A: blob read/write/delete logging for the Terraform state account (CKV2_AZURE_21, WP2 B1).
-# The check is skipped in 00-bootstrap with a reason pointing here, because checkov scans one stack at a time.
-resource "azurerm_monitor_diagnostic_setting" "state_blob" {
-  name                       = "diag-stateblob-to-law-mgmt"
-  target_resource_id         = "${local.state_storage_account_id}/blobServices/default"
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.management.id
+# WP3 R3 (owner decision 2026-12-03, DP4 B): the state-account blob diagnostic setting sits inside the state RG's
+# CanNotDelete lock, so this stack could create it but never delete it. It now belongs to 00-bootstrap, which owns
+# the lock. Removed from this state WITHOUT deleting it in Azure; 00-bootstrap imports it.
+removed {
+  from = azurerm_monitor_diagnostic_setting.state_blob
 
-  dynamic "enabled_log" {
-    for_each = ["StorageRead", "StorageWrite", "StorageDelete"]
-    content {
-      category = enabled_log.value
-    }
+  lifecycle {
+    destroy = false
   }
 }
