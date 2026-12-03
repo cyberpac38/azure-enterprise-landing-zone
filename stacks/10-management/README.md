@@ -1,23 +1,34 @@
 # 10-management
 
-**Status:** not started (WP3).
+**Status:** WP3 in progress. Not deployed yet.
 
 ## Purpose
 
-Log Analytics workspace with a daily cap, DCRs and AMA identity for deferred policies, the subscription activity-log diagnostic setting and the Defender for Cloud security contact (replace the `Deploy-AzActivity-Log` and `Deploy-MDFC-Config-H224` policies, ADR-0003 D5).
+Central logging that cannot overspend (WP3), and the workspace ID that `20-alz-core` (WP4) passes to policy. First stack applied by CI: PR plan as the Reader identity, then a re-plan, comparison and apply as the Contributor identity on `main` after approval in the `production` environment (WP2 D3).
+
+## What it creates (4 resources)
+
+| Resource | Name | Notes |
+|---|---|---|
+| Resource group | `rg-mgmt-prod-eus2-001` | East US 2, ADR-0002 tags |
+| Log Analytics workspace | `law-mgmt-prod-eus2-001` | PerGB2018, **daily cap 0.05 GB** (DP2), 30-day retention (included), local authentication disabled (Entra ID only) |
+| Diagnostic setting | `diag-activitylog-to-law-mgmt` | Subscription activity log, all 8 categories. Replaces the ALZ `Deploy-AzActivity-Log` policy (ADR-0003). Activity log ingestion is not charged |
+| Diagnostic setting | `diag-stateblob-to-law-mgmt` | Blob read, write and delete logs of the Terraform state account (DP4 A, checkov CKV2_AZURE_21 for `00-bootstrap`) |
+
+Not created, by decision: Automation Account, Sentinel, Log Analytics solutions, data collection rules and the AMA identity (DP3: deferred with their policies, ADR-0003 D6), and any role assignment.
+
+## Why native resources, not `avm-ptn-alz-management`
+
+The module version in ADR-0003 (0.10.0) requires azurerm `~> 4.35`; this repository pins 5.15.0. Its defaults also create solutions, DCRs, an identity and usage telemetry that WP3 does not want (DP1 A, ADR-0003 amendment).
 
 ## Inputs
 
-Subscription 1, daily cap (GB).
+`subscription_id` (CI: `AZURE_SUBSCRIPTION_ID`) and `tag_owner` (CI: `TAG_OWNER`). No new repository variables. `daily_quota_gb` defaults to 0.05 and validation refuses anything larger.
 
-## Outputs
+## Cost
 
-Workspace, DCR and identity resource IDs, consumed by `20-alz-core`.
+US$0 standing. Worst case is the cap: about 1.5 GB a month. See `docs/validation/wp3/README.md` for the verified price.
 
-## Dependencies
+## Rollback
 
-`00-bootstrap`.
-
-## Deploy / destroy
-
-See the work package and `docs/runbooks/` (written in WP7).
+Owner runs `terraform destroy` locally (CI has no destroy path, WP2), then reverts the PR. The workspace is deleted permanently (`permanently_delete_on_destroy`), so its logs are lost. Once `prevent_destroy` is in place (after the WP3 rehearsal), a PR removing it comes first.
