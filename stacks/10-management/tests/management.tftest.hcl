@@ -40,14 +40,6 @@ run "design_matches_wp3_plan" {
     error_message = "Activity log setting at subscription scope"
   }
   assert {
-    condition     = endswith(azurerm_monitor_diagnostic_setting.state_blob.target_resource_id, "/storageAccounts/stlztfstateprodeus2001/blobServices/default")
-    error_message = "DP4 A: blob logging on the state account"
-  }
-  assert {
-    condition     = contains([for l in azurerm_monitor_diagnostic_setting.state_blob.enabled_log : l.category], "StorageRead")
-    error_message = "CKV2_AZURE_21: read logging"
-  }
-  assert {
     condition     = alltrue([for k in ["owner", "environment", "workload", "cost-center", "managed-by", "repository"] : contains(keys(azurerm_log_analytics_workspace.management.tags), k)])
     error_message = "ADR-0002 required tags"
   }

@@ -6,14 +6,15 @@
 
 Central logging that cannot overspend (WP3), and the workspace ID that `20-alz-core` (WP4) passes to policy. First stack applied by CI: PR plan as the Reader identity, then a re-plan, comparison and apply as the Contributor identity on `main` after approval in the `production` environment (WP2 D3).
 
-## What it creates (4 resources)
+## What it creates (3 resources)
 
 | Resource | Name | Notes |
 |---|---|---|
 | Resource group | `rg-mgmt-prod-eus2-001` | East US 2, ADR-0002 tags |
 | Log Analytics workspace | `law-mgmt-prod-eus2-001` | PerGB2018, **daily cap 0.05 GB** (DP2), 30-day retention (included), local authentication disabled (Entra ID only) |
 | Diagnostic setting | `diag-activitylog-to-law-mgmt` | Subscription activity log, all 8 categories. Replaces the ALZ `Deploy-AzActivity-Log` policy (ADR-0003). Activity log ingestion is not charged |
-| Diagnostic setting | `diag-stateblob-to-law-mgmt` | Blob read, write and delete logs of the Terraform state account (DP4 A, checkov CKV2_AZURE_21 for `00-bootstrap`) |
+
+State-account blob logging is owned by `00-bootstrap` (WP3 R3, DP4 B): it sits inside the state resource group's CanNotDelete lock, which only `00-bootstrap` can lift. It sends to this workspace by name.
 
 Not created, by decision: Automation Account, Sentinel, Log Analytics solutions, data collection rules and the AMA identity (DP3: deferred with their policies, ADR-0003 D6), and any role assignment.
 

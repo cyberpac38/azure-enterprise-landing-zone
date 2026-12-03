@@ -86,3 +86,31 @@ run "design_matches_wp1_plan" {
     error_message = "Plan identity must have read-only state access"
   }
 }
+
+run "state_blob_logging_owned_here" {
+  command = apply # against the mock provider only
+
+  assert {
+    condition     = length(azurerm_monitor_diagnostic_setting.state_blob) == 1
+    error_message = "WP3 DP4 B: state blob logging is owned by 00-bootstrap"
+  }
+  assert {
+    condition     = contains([for l in azurerm_monitor_diagnostic_setting.state_blob[0].enabled_log : l.category], "StorageRead")
+    error_message = "Blob read logging (CKV2_AZURE_21 intent)"
+  }
+  assert {
+    condition     = endswith(azurerm_monitor_diagnostic_setting.state_blob[0].log_analytics_workspace_id, "/workspaces/law-mgmt-prod-eus2-001")
+    error_message = "Destination is the WP3 workspace"
+  }
+}
+
+run "state_blob_logging_can_be_disabled_for_rebuild" {
+  command = plan
+  variables {
+    state_blob_logging_enabled = false
+  }
+  assert {
+    condition     = length(azurerm_monitor_diagnostic_setting.state_blob) == 0
+    error_message = "Toggle must disable the setting"
+  }
+}
