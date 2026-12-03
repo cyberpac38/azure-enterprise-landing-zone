@@ -1,6 +1,6 @@
 # 10-management
 
-**Status:** WP3 in progress. Not deployed yet.
+**Status:** deployed by CI (WP3 Step 2, 2026-12-03, run 47154024649). Destroy-and-rebuild rehearsal pending.
 
 ## Purpose
 
