@@ -31,6 +31,7 @@ if [ ! -f "$RUNS" ]; then open "V2-V4 $RUNS not committed yet"; else
   meta(){ gh api "repos/$R/actions/runs/$1" --jq '"\(.event)|\(.conclusion)|\(.path)|\(.pull_requests[0].number // "")"' 2>/dev/null; }
   # V2: formatting error fails ci-result at the fmt step, and that PR was not merged
   m=$(meta "${V2_RUN:-0}"); IFS='|' read -r ev co wf pr <<<"$m"
+  pr=${pr:-${V2_PR:-}}   # GitHub empties a run's pull_requests once its PR is closed; runs.env records the number
   fmt=$(gh run view -R "$R" "${V2_RUN:-0}" --json jobs -q '.jobs[] | select(.name|startswith("static")) | .steps[] | select(.name=="fmt") | .conclusion' 2>/dev/null)
   merged=$( [ -n "$pr" ] && gh api "repos/$R/pulls/$pr" --jq '.merged_at // "no"' 2>/dev/null )
   if [ "$ev" = pull_request ] && [ "$co" = failure ] && [ "$wf" = "$WF" ] && grep -qx failure <<<"$fmt" \
