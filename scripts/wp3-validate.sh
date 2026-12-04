@@ -66,23 +66,39 @@ brc=$( cd "$W" && terraform init -input=false -no-color > /dev/null 2>&1 || { ec
     terraform plan -lock=false -input=false -no-color -detailed-exitcode > /dev/null 2>&1; echo $? ); rm -rf "$W"
 [ "$brc" = 0 ] && pass "V5 00-bootstrap plan: no changes (blob setting imported cleanly)" || fail "V5 00-bootstrap plan exit=$brc"
 
-# V6-V8 CI evidence
-meta(){ gh api "repos/$R/actions/runs/$1" --jq '"\(.event)|\(.conclusion)|\(.path)|\(.head_branch)|\(.created_at)"' 2>/dev/null; }
-step(){ gh run view -R $R "$1" --json jobs -q ".jobs[] | select(.name==\"$2\") | .steps[] | select(.name==\"$3\") | .conclusion" 2>/dev/null; }
-job(){ gh run view -R $R "$1" --json jobs -q ".jobs[] | select(.name==\"$2\") | .conclusion" 2>/dev/null; }
+# V6-V8 CI evidence. Each run's metadata and jobs are fetched ONCE through the REST API, with up to 3 tries, and any gh
+# error is printed (gate run 2026-12-04: V6/V7 failed with every printed value correct while the same lookups passed
+# when run by hand; the first version discarded gh errors and did not print the conditions that failed).
 WF=.github/workflows/terraform-ci.yml
-IFS='|' read -r ev co wf br _ <<<"$(meta "$REFRESH_RUN")"
+ghj(){ local out err i; for i in 1 2 3; do
+    out=$(gh api "$1" 2>"$TMPE") && jq -e . <<<"$out" > /dev/null 2>&1 && { echo "$out"; return 0; }
+    err=$(head -c 300 "$TMPE"); sleep $((i*3)); done
+  echo "GHERR $1: ${err:-invalid JSON}" >&2; return 1; }
+TMPE=$(mktemp)
+declare -A M J
+for k in REFRESH_RUN APPLY_RUN HANDOVER_APPLY_RUN REBUILD_RUN NOOP_APPLY_RUN; do id=${!k}
+  M[$k]=$(ghj "repos/$R/actions/runs/$id" | jq -c '{event,conclusion,path,head_branch,created_at,run_attempt}')
+  J[$k]=$(ghj "repos/$R/actions/runs/$id/attempts/$(jq -r '.run_attempt // 1' <<<"${M[$k]:-{\}}")/jobs?per_page=100" | jq -c '[.jobs[] | {name,conclusion,steps:[.steps[]? | {name,conclusion}]}]')
+done
+rm -f "$TMPE"
+f_(){ jq -r "$2" <<<"${M[$1]:-{\}}" 2>/dev/null; }
+jc(){ jq -r --arg j "$2" '[.[] | select(.name==$j) | .conclusion] | if length==1 then .[0] else "n=\(length)" end' <<<"${J[$1]:-[]}" 2>/dev/null; }
+sc(){ jq -r --arg j "$2" --arg s "$3" '[.[] | select(.name==$j) | .steps[] | select(.name==$s) | .conclusion] | if length==1 then .[0] else "n=\(length)" end' <<<"${J[$1]:-[]}" 2>/dev/null; }
+k=REFRESH_RUN; ev=$(f_ $k .event); co=$(f_ $k .conclusion); wf=$(f_ $k .path); pj=$(jc $k 'plan (10-management)')
 d=$(mktemp -d); gh run download "$REFRESH_RUN" -R $R -n plan-summary-10-management -D "$d" > /dev/null 2>&1; sz=$(wc -c < "$d/plan-summary-10-management.txt" 2>/dev/null || echo missing); rm -rf "$d"
-[ "$ev" = pull_request ] && [ "$co" = success ] && [ "$wf" = $WF ] && [ "$(job "$REFRESH_RUN" 'plan (10-management)')" = success ] && [ "$sz" = 0 ] \
-  && pass "V6 Reader plan identity refreshed the live workspace, empty plan (run $REFRESH_RUN)" || fail "V6 refresh run $REFRESH_RUN: event=$ev conclusion=$co summary=$sz"
-CMP='Plan on main and compare with the reviewed plan'; APL='Apply the compared plan'; J='apply (10-management)'
+[ "$ev" = pull_request ] && [ "$co" = success ] && [ "$wf" = $WF ] && [ "$pj" = success ] && [ "$sz" = 0 ] \
+  && pass "V6 Reader plan identity refreshed the live workspace, empty plan (run $REFRESH_RUN)" \
+  || fail "V6 refresh run $REFRESH_RUN: event=$ev conclusion=$co path=$wf plan-job=$pj summary-bytes=$sz"
+CMP='Plan on main and compare with the reviewed plan'; APL='Apply the compared plan'; AJ='apply (10-management)'
 for pair in "APPLY_RUN:success" "HANDOVER_APPLY_RUN:success" "REBUILD_RUN:success" "NOOP_APPLY_RUN:skipped"; do
   k=${pair%%:*}; want=${pair#*:}; id=${!k}
-  IFS='|' read -r ev co wf br _ <<<"$(meta "$id")"
-  [ "$ev" = push ] && [ "$br" = main ] && [ "$co" = success ] && [ "$(job "$id" "$J")" = success ] && [ "$(step "$id" "$J" "$CMP")" = success ] && [ "$(step "$id" "$J" "$APL")" = "$want" ] \
-    && pass "V7 $k $id: push to main, approved, compared, apply step $want" || fail "V7 $k $id: event=$ev branch=$br conclusion=$co apply-step=$(step "$id" "$J" "$APL")"
+  ev=$(f_ $k .event); co=$(f_ $k .conclusion); wf=$(f_ $k .path); br=$(f_ $k .head_branch)
+  aj=$(jc $k "$AJ"); cs=$(sc $k "$AJ" "$CMP"); as=$(sc $k "$AJ" "$APL")
+  [ "$ev" = push ] && [ "$br" = main ] && [ "$co" = success ] && [ "$wf" = $WF ] && [ "$aj" = success ] && [ "$cs" = success ] && [ "$as" = "$want" ] \
+    && pass "V7 $k $id: push to main, approved, compared, apply step $want" \
+    || fail "V7 $k $id: event=$ev branch=$br conclusion=$co path=$wf apply-job=$aj compare-step=$cs apply-step=$as (want $want)"
 done
-rb_at=$(meta "$REBUILD_RUN" | cut -d'|' -f5); c=$(jq -r '.createdDate // empty' <<<"$ws")
+rb_at=$(f_ REBUILD_RUN .created_at); c=$(jq -r '.createdDate // empty' <<<"$ws")
 ep(){ date -u -d "$1" +%s 2>/dev/null || echo x; }
 e0=$(ep "$WS_CREATED_BEFORE"); e1=$(ep "$DESTROYED_AT"); e2=$(ep "$rb_at"); e3=$(ep "$c")
 [[ "$e0$e1$e2$e3" =~ ^[0-9]+$ ]] && [ "$e0" -lt "$e1" ] && [ "$e1" -lt "$e2" ] && [ "$e1" -lt "$e3" ] \
