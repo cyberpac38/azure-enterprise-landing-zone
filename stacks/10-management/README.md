@@ -1,6 +1,6 @@
 # 10-management
 
-**Status:** deployed by CI (WP3 Step 2, 2026-12-03, run 47154024649). Destroy-and-rebuild rehearsal pending.
+**Status:** deployed by CI (WP3 Step 2, 2026-12-03, run 47154024649). Destroy-and-rebuild rehearsal done (owner destroy 2026-12-03, CI rebuild in WP3 Step 4e); `prevent_destroy` on the resource group and workspace.
 
 ## Purpose
 
@@ -32,4 +32,4 @@ US$0 standing. Worst case is the cap: about 1.5 GB a month. See `docs/validation
 
 ## Rollback
 
-Owner runs `terraform destroy` locally (CI has no destroy path, WP2), then reverts the PR. The workspace is deleted permanently (`permanently_delete_on_destroy`), so its logs are lost. Once `prevent_destroy` is in place (after the WP3 rehearsal), a PR removing it comes first.
+Owner runs `terraform destroy` locally (CI has no destroy path, WP2), then reverts the PR. The workspace is deleted permanently (`permanently_delete_on_destroy`), so its logs are lost. `prevent_destroy` is set on the resource group and workspace, so a PR removing it comes first.
