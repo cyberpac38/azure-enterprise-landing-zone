@@ -20,6 +20,11 @@ resource "azurerm_resource_group" "management" {
   name     = "rg-mgmt-prod-eus2-001"
   location = var.location
   tags     = local.tags
+
+  lifecycle {
+    # WP3 DP5 C: added after the destroy-and-rebuild rehearsal. Rollback = a PR removing this, then an owner destroy.
+    prevent_destroy = true
+  }
 }
 
 resource "azurerm_log_analytics_workspace" "management" {
@@ -36,6 +41,11 @@ resource "azurerm_log_analytics_workspace" "management" {
   internet_query_access_type     = "Enabled" # queries from the owner's shell and the WP3 validator
 
   tags = local.tags
+
+  lifecycle {
+    # WP3 DP5 C: added after the destroy-and-rebuild rehearsal. Rollback = a PR removing this, then an owner destroy.
+    prevent_destroy = true
+  }
 }
 
 # Replaces the ALZ Deploy-AzActivity-Log policy (ADR-0003): managed here, audited by policy in WP4.
@@ -49,16 +59,5 @@ resource "azurerm_monitor_diagnostic_setting" "activity_log" {
     content {
       category = enabled_log.value
     }
-  }
-}
-
-# WP3 R3 (owner decision 2026-12-03, DP4 B): the state-account blob diagnostic setting sits inside the state RG's
-# CanNotDelete lock, so this stack could create it but never delete it. It now belongs to 00-bootstrap, which owns
-# the lock. Removed from this state WITHOUT deleting it in Azure; 00-bootstrap imports it.
-removed {
-  from = azurerm_monitor_diagnostic_setting.state_blob
-
-  lifecycle {
-    destroy = false
   }
 }
