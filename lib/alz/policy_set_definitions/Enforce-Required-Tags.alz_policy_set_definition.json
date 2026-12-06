@@ -1,0 +1,125 @@
+{
+  "name": "Enforce-Required-Tags",
+  "properties": {
+    "description": "Denies resources and resource groups that lack any of the six tags required by ADR-0002.",
+    "displayName": "Required tags on resources and resource groups (ADR-0002)",
+    "metadata": {
+      "category": "Tags",
+      "source": "lib/alz (WP4)",
+      "version": "1.0.0"
+    },
+    "parameters": {},
+    "policyDefinitions": [
+      {
+        "parameters": {
+          "tagName": {
+            "value": "owner"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/871b6d14-10aa-478d-b590-94f262ecfa99",
+        "policyDefinitionReferenceId": "Tag-owner-Resources"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "owner"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/96670d01-0a4d-4649-9c89-2d3abc0a5025",
+        "policyDefinitionReferenceId": "Tag-owner-ResourceGroups"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "environment"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/871b6d14-10aa-478d-b590-94f262ecfa99",
+        "policyDefinitionReferenceId": "Tag-environment-Resources"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "environment"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/96670d01-0a4d-4649-9c89-2d3abc0a5025",
+        "policyDefinitionReferenceId": "Tag-environment-ResourceGroups"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "workload"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/871b6d14-10aa-478d-b590-94f262ecfa99",
+        "policyDefinitionReferenceId": "Tag-workload-Resources"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "workload"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/96670d01-0a4d-4649-9c89-2d3abc0a5025",
+        "policyDefinitionReferenceId": "Tag-workload-ResourceGroups"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "cost-center"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/871b6d14-10aa-478d-b590-94f262ecfa99",
+        "policyDefinitionReferenceId": "Tag-cost-center-Resources"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "cost-center"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/96670d01-0a4d-4649-9c89-2d3abc0a5025",
+        "policyDefinitionReferenceId": "Tag-cost-center-ResourceGroups"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "managed-by"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/871b6d14-10aa-478d-b590-94f262ecfa99",
+        "policyDefinitionReferenceId": "Tag-managed-by-Resources"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "managed-by"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/96670d01-0a4d-4649-9c89-2d3abc0a5025",
+        "policyDefinitionReferenceId": "Tag-managed-by-ResourceGroups"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "repository"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/871b6d14-10aa-478d-b590-94f262ecfa99",
+        "policyDefinitionReferenceId": "Tag-repository-Resources"
+      },
+      {
+        "parameters": {
+          "tagName": {
+            "value": "repository"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/96670d01-0a4d-4649-9c89-2d3abc0a5025",
+        "policyDefinitionReferenceId": "Tag-repository-ResourceGroups"
+      }
+    ],
+    "policyType": "Custom"
+  },
+  "type": "Microsoft.Authorization/policySetDefinitions"
+}

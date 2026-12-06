@@ -1,0 +1,105 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Azure/Azure-Landing-Zones-Library/main/schemas/architecture_definition.json",
+  "management_groups": [
+    {
+      "archetypes": [
+        "lz_root"
+      ],
+      "display_name": "ALZ",
+      "exists": false,
+      "id": "mg-alz",
+      "parent_id": null
+    },
+    {
+      "archetypes": [
+        "lz_platform"
+      ],
+      "display_name": "Platform",
+      "exists": false,
+      "id": "mg-platform",
+      "parent_id": "mg-alz"
+    },
+    {
+      "archetypes": [
+        "lz_landing_zones"
+      ],
+      "display_name": "Landing zones",
+      "exists": false,
+      "id": "mg-landingzones",
+      "parent_id": "mg-alz"
+    },
+    {
+      "archetypes": [
+        "lz_corp"
+      ],
+      "display_name": "Corp",
+      "exists": false,
+      "id": "mg-corp",
+      "parent_id": "mg-landingzones"
+    },
+    {
+      "archetypes": [
+        "online"
+      ],
+      "display_name": "Online",
+      "exists": false,
+      "id": "mg-online",
+      "parent_id": "mg-landingzones"
+    },
+    {
+      "archetypes": [
+        "sandbox"
+      ],
+      "display_name": "Sandbox",
+      "exists": false,
+      "id": "mg-sandbox",
+      "parent_id": "mg-alz"
+    },
+    {
+      "archetypes": [
+        "security"
+      ],
+      "display_name": "Security",
+      "exists": false,
+      "id": "mg-security",
+      "parent_id": "mg-platform"
+    },
+    {
+      "archetypes": [
+        "management"
+      ],
+      "display_name": "Management",
+      "exists": false,
+      "id": "mg-management",
+      "parent_id": "mg-platform"
+    },
+    {
+      "archetypes": [
+        "lz_connectivity"
+      ],
+      "display_name": "Connectivity",
+      "exists": false,
+      "id": "mg-connectivity",
+      "parent_id": "mg-platform"
+    },
+    {
+      "archetypes": [
+        "lz_identity"
+      ],
+      "display_name": "Identity",
+      "exists": false,
+      "id": "mg-identity",
+      "parent_id": "mg-platform"
+    },
+    {
+      "archetypes": [
+        "decommissioned"
+      ],
+      "display_name": "Decommissioned",
+      "exists": false,
+      "id": "mg-decommissioned",
+      "parent_id": "mg-alz"
+    }
+  ],
+  "name": "lz"
+}

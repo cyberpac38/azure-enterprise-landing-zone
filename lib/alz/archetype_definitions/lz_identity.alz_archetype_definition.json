@@ -1,0 +1,11 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Azure/Azure-Landing-Zones-Library/main/schemas/archetype_definition.json",
+  "name": "lz_identity",
+  "policy_assignments": [
+    "Deny-MgmtPorts-Internet",
+    "Deny-Subnet-Without-Nsg"
+  ],
+  "policy_definitions": [],
+  "policy_set_definitions": [],
+  "role_definitions": []
+}

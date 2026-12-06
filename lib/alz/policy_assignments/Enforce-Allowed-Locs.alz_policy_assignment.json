@@ -1,0 +1,32 @@
+{
+  "apiVersion": "2024-04-01",
+  "dependsOn": [],
+  "location": "uksouth",
+  "name": "Enforce-Allowed-Locs",
+  "properties": {
+    "definitionVersion": "2.*.*",
+    "description": "Resources and resource groups only in East US 2 and Central US.",
+    "displayName": "Allowed locations (ADR-0002)",
+    "enforcementMode": "Default",
+    "metadata": {
+      "source": "lib/alz (WP4)"
+    },
+    "nonComplianceMessages": [
+      {
+        "message": "Resources and resource groups only in East US 2 and Central US."
+      }
+    ],
+    "notScopes": [],
+    "parameters": {
+      "listOfAllowedLocations": {
+        "value": [
+          "eastus2",
+          "centralus"
+        ]
+      }
+    },
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policySetDefinitions/Enforce-Allowed-Locs",
+    "scope": "/providers/Microsoft.Management/managementGroups/placeholder"
+  },
+  "type": "Microsoft.Authorization/policyAssignments"
+}

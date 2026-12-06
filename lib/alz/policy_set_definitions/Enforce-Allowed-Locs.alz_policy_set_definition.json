@@ -1,0 +1,43 @@
+{
+  "name": "Enforce-Allowed-Locs",
+  "properties": {
+    "description": "Denies resources and resource groups outside the regions allowed by ADR-0002. Global resources are allowed by the built-in definitions.",
+    "displayName": "Allowed locations for resources and resource groups (ADR-0002)",
+    "metadata": {
+      "category": "General",
+      "source": "lib/alz (WP4)",
+      "version": "1.0.0"
+    },
+    "parameters": {
+      "listOfAllowedLocations": {
+        "metadata": {
+          "displayName": "Allowed locations",
+          "strongType": "location"
+        },
+        "type": "Array"
+      }
+    },
+    "policyDefinitions": [
+      {
+        "parameters": {
+          "listOfAllowedLocations": {
+            "value": "[parameters('listOfAllowedLocations')]"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/e56962a6-4747-49cd-b67b-bf8b01975c4c",
+        "policyDefinitionReferenceId": "AllowedLocations-Resources"
+      },
+      {
+        "parameters": {
+          "listOfAllowedLocations": {
+            "value": "[parameters('listOfAllowedLocations')]"
+          }
+        },
+        "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/e765b5de-1225-4ba3-bd56-1ac6695af988",
+        "policyDefinitionReferenceId": "AllowedLocations-ResourceGroups"
+      }
+    ],
+    "policyType": "Custom"
+  },
+  "type": "Microsoft.Authorization/policySetDefinitions"
+}
