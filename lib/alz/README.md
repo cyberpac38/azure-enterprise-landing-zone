@@ -34,3 +34,13 @@ Every upstream assignment not listed as included is excluded or deferred on purp
 | Exclude | Enforce-ALDO-Services (`local` archetype) | Azure Local disconnected operations, out of scope |
 | Exclude | Audit-TrustedLaunch, Audit-UnusedResources, Audit-ZoneResiliency, Deploy-ASC-Monitoring, Deploy-SvcHealth-BuiltIn, DenyAction-DeleteUAMIAMA, Deny-Public-Endpoints, Deny-Public-IP, Deny-HybridNetworking, Audit-PeDnsZones, Audit-AppGW-WAF, Deny-Priv-Esc-AKS, Deny-Privileged-AKS, Enforce-AKS-HTTPS, Enforce-Subnet-Private, Enforce-ASR | No resource of their kind exists yet, or they conflict with the public state endpoint; re-assessed with the workload in WP6 |
 | Defer | VM/VMSS/Arc monitoring and change tracking, Deploy-VM-Backup, Deploy-Diag-LogsCat, Deploy-AzSqlDb-Auditing, Deploy-SQL-TDE, Deploy-SQL-Threat, Deploy-MDFC-DefSQL-AMA, Deploy-MDFC-OssDb, Deploy-MDFC-SqlAtp, Deploy-GuestAttest, MDEndpoints\*, Deploy-Private-DNS-Zones, Enable-AUM-CheckUpdates, Enforce-ACSB | Each bills on trigger or needs a resource not yet deployed; re-assessed with a cost line in WP6 |
+
+## How a change reaches Azure
+
+The pipeline owns this stack (WP4 Step 5 proved the takeover: empty plan by the plan identity, no-op approved apply).
+
+1. Change `scripts/wp4-gen-lib.sh` or `stacks/20-alz-core`, then regenerate: `bash scripts/wp4-gen-lib.sh <platform/alz@2026.04.2 library dir> lib/alz`. The alz provider caches that library under `.alzlib/` when it plans. Never hand-edit the JSON.
+2. Open a PR. Any change under `lib/alz/` makes CI check and plan **every** stack, with the plan identity (Reader at `mg-alz` and on the subscription).
+3. After review and merge, the push run plans again on main with the apply identity. It applies only after `production` approval, and only if that plan equals the plan reviewed on the PR.
+4. The apply identity can write management groups and policy at `mg-alz`. It can grant only the roles in `policy-identity-allow-list.tsv` (conditioned RBAC Administrator, `00-bootstrap`). An assignment whose identity needs another role fails at apply. Widening the allow-list is a `00-bootstrap` change that the owner applies under elevation, and it needs a recorded decision, because the list excludes Owner, Contributor and User Access Administrator on purpose.
+5. The owner holds Reader at `mg-alz`. An owner apply of this stack needs time-boxed GA elevation and is break-glass only.
