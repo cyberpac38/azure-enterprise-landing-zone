@@ -171,3 +171,85 @@ resource "azurerm_role_assignment" "this" {
   principal_type       = each.value.principal
   description          = "WP1 ${each.key} (ADR-0003 D7)"
 }
+
+# ---------------------------------------------------------------- management group roles (WP4 Step 3, ADR-0003 D7)
+# Scoped to the ALZ intermediate root `mg-alz` only. Nothing is assigned at Tenant Root. This stack is applied by the
+# owner locally (WP2 D4) under time-boxed GA elevation, because role assignments at a management group need
+# User Access Administrator there.
+
+locals {
+  alz_root_scope     = "/providers/Microsoft.Management/managementGroups/${var.alz_root_management_group}"
+  rbac_admin_allowed = join(", ", var.rbac_admin_allowed_role_ids)
+
+  # The apply identity may create or delete role assignments only for the roles the ALZ policy identities need
+  # (lib/alz/policy-identity-allow-list.tsv), and may grant them only to service principals.
+  # It can never grant Owner, Contributor or User Access Administrator (ADR-0003 follow-up 1).
+  rbac_admin_condition = <<-EOT
+    (
+     (
+      !(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})
+     )
+     OR
+     (
+      @Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.rbac_admin_allowed}}
+      AND
+      @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'}
+     )
+    )
+    AND
+    (
+     (
+      !(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})
+     )
+     OR
+     (
+      @Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${local.rbac_admin_allowed}}
+     )
+    )
+  EOT
+
+  mg_role_assignments = {
+    plan_alz_reader = {
+      principal_id = azurerm_user_assigned_identity.github["plan"].principal_id
+      principal    = "ServicePrincipal"
+      role         = "Reader"
+      condition    = null
+    }
+    apply_alz_mg_contributor = {
+      principal_id = azurerm_user_assigned_identity.github["apply"].principal_id
+      principal    = "ServicePrincipal"
+      role         = "Management Group Contributor"
+      condition    = null
+    }
+    apply_alz_policy_contributor = {
+      principal_id = azurerm_user_assigned_identity.github["apply"].principal_id
+      principal    = "ServicePrincipal"
+      role         = "Resource Policy Contributor"
+      condition    = null
+    }
+    apply_alz_rbac_admin = {
+      principal_id = azurerm_user_assigned_identity.github["apply"].principal_id
+      principal    = "ServicePrincipal"
+      role         = "Role Based Access Control Administrator"
+      condition    = local.rbac_admin_condition
+    }
+    owner_alz_reader = {
+      principal_id = var.state_owner_object_id
+      principal    = "User"
+      role         = "Reader" # WP4 DP3 A: standing read only; writes need time-boxed elevation
+      condition    = null
+    }
+  }
+}
+
+resource "azurerm_role_assignment" "mg" {
+  for_each = local.mg_role_assignments
+
+  scope                = local.alz_root_scope
+  role_definition_name = each.value.role
+  principal_id         = each.value.principal_id
+  principal_type       = each.value.principal
+  condition            = each.value.condition
+  condition_version    = each.value.condition == null ? null : "2.0"
+  description          = "WP4 ${each.key} (ADR-0003 D7)"
+}
