@@ -69,6 +69,8 @@ jobs:
         stack: ${{ fromJSON(needs.changes.outputs.stacks) }}
     defaults:
       run:
+        # Explicit bash = `bash --noprofile --norc -eo pipefail`: a failing terraform behind `| ci-mask.sh` fails the step.
+        shell: bash
         working-directory: stacks/${{ matrix.stack }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -118,6 +120,8 @@ jobs:
         stack: ${{ fromJSON(needs.changes.outputs.stacks) }}
     defaults:
       run:
+        # Explicit bash = `bash --noprofile --norc -eo pipefail`: a failing terraform behind `| ci-mask.sh` fails the step.
+        shell: bash
         working-directory: stacks/${{ matrix.stack }}
     env:
       STACK: ${{ matrix.stack }}
@@ -220,6 +224,8 @@ jobs:
         stack: ${{ fromJSON(needs.changes.outputs.apply_stacks) }}
     defaults:
       run:
+        # Explicit bash = `bash --noprofile --norc -eo pipefail`: a failing terraform behind `| ci-mask.sh` fails the step.
+        shell: bash
         working-directory: stacks/${{ matrix.stack }}
     env:
       STACK: ${{ matrix.stack }}
