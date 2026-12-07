@@ -137,18 +137,6 @@
         "defaultValue": "DeployIfNotExists",
         "type": "string"
       },
-      "MySQLEnableSSLDeployEffect": {
-        "allowedValues": [
-          "DeployIfNotExists",
-          "Disabled"
-        ],
-        "defaultValue": "DeployIfNotExists",
-        "metadata": {
-          "description": "Deploy a specific min TLS version requirement and enforce SSL on Azure Database for MySQL server. Enforce the Server to client applications using minimum version of Tls to secure the connection between your database server and your client applications helps protect against 'man in the middle' attacks by encrypting the data stream between the server and your application. This configuration enforces that SSL is always enabled for accessing your database server.",
-          "displayName": "MySQL database servers. Deploy if not exist set minimum TLS version Azure Database for MySQL server"
-        },
-        "type": "String"
-      },
       "MySQLEnableSSLEffect": {
         "allowedValues": [
           "Audit",
@@ -173,18 +161,6 @@
         "metadata": {
           "description": "Select version  minimum TLS version Azure Database for MySQL server to enforce",
           "displayName": "MySQL database servers. Select version minimum TLS for MySQL server"
-        },
-        "type": "String"
-      },
-      "PostgreSQLEnableSSLDeployEffect": {
-        "allowedValues": [
-          "DeployIfNotExists",
-          "Disabled"
-        ],
-        "defaultValue": "DeployIfNotExists",
-        "metadata": {
-          "description": "Deploy a specific min TLS version requirement and enforce SSL on Azure Database for PostgreSQL server. Enforce the Server to client applications using minimum version of Tls to secure the connection between your database server and your client applications helps protect against 'man in the middle' attacks by encrypting the data stream between the server and your application. This configuration enforces that SSL is always enabled for accessing your database server.",
-          "displayName": "PostgreSQL database servers. Deploy if not exist set minimum TLS version Azure Database for PostgreSQL server"
         },
         "type": "String"
       },

@@ -68,14 +68,21 @@ jq --sort-keys --arg bi "$BI" '
 
 # 3b ADR-0003 follow-up 1 / E4 rule R4: our own copy of the TLS set without the two members whose identity needs
 # Contributor. Their effects are Disabled by the assignment anyway (D5 "Modify"); the module grants roles from the set's
-# members regardless of effect, so the members themselves must go. Parameters stay (the assignment still sets them).
+# members regardless of effect, so the members themselves must go. Their two set parameters go too: Azure rejects a
+# set that declares parameters no member uses (UnusedPolicyParameters, found by the WP4 Step 2b apply).
 TLSSET=Enforce-EncryptTransit_20241211; DROP="MySQLEnableSSLDeployEffect,PostgreSQLEnableSSLDeployEffect"
 jq --sort-keys --arg d "$DROP" '($d|split(",")) as $drop
   | .properties.policyDefinitions |= map(select(.policyDefinitionReferenceId as $r | $drop | index($r) | not))
+  | .properties.parameters |= del(.[$drop[]])
   | .properties.description += " (lib/alz WP4: MySQL/PostgreSQL deploy members removed; their Deny members remain. ADR-0003 follow-up 1.)"' \
   "$(f "$TLSSET.alz_policy_set_definition.json")" > "$O/policy_set_definitions/$TLSSET.alz_policy_set_definition.json"
 [ $(( $(jq '.properties.policyDefinitions|length' "$(f "$TLSSET.alz_policy_set_definition.json")") - $(jq '.properties.policyDefinitions|length' "$O/policy_set_definitions/$TLSSET.alz_policy_set_definition.json") )) = 2 ] \
   || { echo "STOP: expected to remove exactly 2 members from $TLSSET" >&2; exit 1; }
+
+# Every parameter a generated set declares must be used by one of its members (UnusedPolicyParameters).
+for sf in "$O"/policy_set_definitions/*.json; do
+  u=$(jq -r '(.properties.parameters // {} | keys) - ([.properties.policyDefinitions[].parameters // {} | .[] | .value | tostring | scan("parameters\\(.([A-Za-z0-9_]+).\\)") | .[0]] | unique) | join(",")' "$sf")
+  [ -z "$u" ] || { echo "STOP: $(basename "$sf") declares unused parameters: $u" >&2; exit 1; }; done
 
 # 4 custom assignments, in the upstream assignment shape (template: Deny-Storage-http, no identity)
 ASST=$(f Deny-Storage-http.alz_policy_assignment.json)
