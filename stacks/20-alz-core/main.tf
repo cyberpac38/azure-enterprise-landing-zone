@@ -34,10 +34,10 @@ module "alz" {
       policy_assignments = {
         "Enforce-TLS-SSL-Q225" = {
           parameters = {
-            MySQLEnableSSLDeployEffect      = jsonencode({ value = "Disabled" })
-            PostgreSQLEnableSSLDeployEffect = jsonencode({ value = "Disabled" })
-            MySQLEnableSSLEffect            = jsonencode({ value = "Deny" })
-            PostgreSQLEnableSSLEffect       = jsonencode({ value = "Deny" })
+            # The MySQL/PostgreSQL deploy members and their parameters are removed from our set copy (R4),
+            # so only the two Deny effects are set here.
+            MySQLEnableSSLEffect      = jsonencode({ value = "Deny" })
+            PostgreSQLEnableSSLEffect = jsonencode({ value = "Deny" })
           }
         }
       }
