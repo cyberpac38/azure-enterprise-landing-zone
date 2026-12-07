@@ -133,6 +133,8 @@ jobs:
       TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_tag_owner: ${{ vars.TAG_OWNER }}
       TF_VAR_state_owner_object_id: ${{ vars.AZURE_STATE_OWNER_OBJECT_ID }}
+      TF_VAR_security_contact_email: ${{ vars.AZURE_SECURITY_CONTACT_EMAIL }}
+      TF_VAR_security_contact_phone: ${{ vars.AZURE_SECURITY_CONTACT_PHONE }}
     steps:
       - name: Mask identifiers in later output
         working-directory: .
@@ -141,6 +143,8 @@ jobs:
           echo "::add-mask::${ARM_SUBSCRIPTION_ID}"
           echo "::add-mask::${ARM_CLIENT_ID}"
           echo "::add-mask::${TF_VAR_state_owner_object_id}"
+          echo "::add-mask::${TF_VAR_security_contact_email}"
+          echo "::add-mask::${TF_VAR_security_contact_phone}"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -239,6 +243,8 @@ jobs:
       TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_tag_owner: ${{ vars.TAG_OWNER }}
       TF_VAR_state_owner_object_id: ${{ vars.AZURE_STATE_OWNER_OBJECT_ID }}
+      TF_VAR_security_contact_email: ${{ vars.AZURE_SECURITY_CONTACT_EMAIL }}
+      TF_VAR_security_contact_phone: ${{ vars.AZURE_SECURITY_CONTACT_PHONE }}
     steps:
       - name: Mask identifiers in later output
         working-directory: .
@@ -247,6 +253,8 @@ jobs:
           echo "::add-mask::${ARM_SUBSCRIPTION_ID}"
           echo "::add-mask::${ARM_CLIENT_ID}"
           echo "::add-mask::${TF_VAR_state_owner_object_id}"
+          echo "::add-mask::${TF_VAR_security_contact_email}"
+          echo "::add-mask::${TF_VAR_security_contact_phone}"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

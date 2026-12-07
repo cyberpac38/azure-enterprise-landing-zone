@@ -6,13 +6,14 @@
 
 Central logging that cannot overspend (WP3), and the workspace ID that `20-alz-core` (WP4) passes to policy. First stack applied by CI: PR plan as the Reader identity, then a re-plan, comparison and apply as the Contributor identity on `main` after approval in the `production` environment (WP2 D3).
 
-## What it creates (3 resources)
+## What it creates (4 resources)
 
 | Resource | Name | Notes |
 |---|---|---|
 | Resource group | `rg-mgmt-prod-eus2-001` | East US 2, ADR-0002 tags |
 | Log Analytics workspace | `law-mgmt-prod-eus2-001` | PerGB2018, **daily cap 0.05 GB** (DP2), 30-day retention (included), local authentication disabled (Entra ID only) |
 | Diagnostic setting | `diag-activitylog-to-law-mgmt` | Subscription activity log, all 8 categories. Replaces the ALZ `Deploy-AzActivity-Log` policy (ADR-0003). Activity log ingestion is not charged |
+| Defender security contact | `default` | WP4 DP7 A (ADR-0003 D5): high-severity alert emails to the contact and to subscription owners. Free; Defender plans unchanged. Email and phone are `sensitive` repository variables, never committed |
 
 State-account blob logging is owned by `00-bootstrap` (WP3 R3, DP4 B): it sits inside the state resource group's CanNotDelete lock, which only `00-bootstrap` can lift. It sends to this workspace by name.
 
@@ -24,7 +25,7 @@ The module version in ADR-0003 (0.10.0) requires azurerm `~> 4.35`; this reposit
 
 ## Inputs
 
-`subscription_id` (CI: `AZURE_SUBSCRIPTION_ID`) and `tag_owner` (CI: `TAG_OWNER`). No new repository variables. `daily_quota_gb` defaults to 0.05 and validation refuses anything larger.
+`subscription_id` (CI: `AZURE_SUBSCRIPTION_ID`), `tag_owner` (CI: `TAG_OWNER`), and since WP4 `security_contact_email` and `security_contact_phone` (CI: `AZURE_SECURITY_CONTACT_EMAIL`, `AZURE_SECURITY_CONTACT_PHONE`; sensitive, masked in CI logs). Variables, not secrets: the repository holds no secrets (WP1). `daily_quota_gb` defaults to 0.05 and validation refuses anything larger.
 
 ## Cost
 

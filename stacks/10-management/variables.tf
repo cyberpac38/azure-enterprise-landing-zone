@@ -41,3 +41,25 @@ variable "github_repository" {
   description = "Value for the required 'repository' tag."
   default     = "cyberpac38/azure-enterprise-landing-zone"
 }
+
+variable "security_contact_email" {
+  type        = string
+  description = "Defender for Cloud security contact email (WP4 DP7). CI: repository variable AZURE_SECURITY_CONTACT_EMAIL. Never committed."
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.security_contact_email))
+    error_message = "security_contact_email must be one email address."
+  }
+}
+
+variable "security_contact_phone" {
+  type        = string
+  description = "Defender for Cloud security contact phone, international format (WP4 DP7). CI: repository variable AZURE_SECURITY_CONTACT_PHONE. Never committed."
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^\\+[0-9][0-9 -]{6,19}$", var.security_contact_phone))
+    error_message = "security_contact_phone must start with + and the country code, digits, spaces or hyphens only."
+  }
+}

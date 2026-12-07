@@ -8,8 +8,10 @@ mock_provider "azurerm" {
 }
 
 variables {
-  subscription_id = "00000000-0000-0000-0000-000000000000"
-  tag_owner       = "test"
+  subscription_id        = "00000000-0000-0000-0000-000000000000"
+  tag_owner              = "test"
+  security_contact_email = "secops@example.com"
+  security_contact_phone = "+1 555 0100"
 }
 
 run "design_matches_wp3_plan" {
@@ -43,6 +45,27 @@ run "design_matches_wp3_plan" {
     condition     = alltrue([for k in ["owner", "environment", "workload", "cost-center", "managed-by", "repository"] : contains(keys(azurerm_log_analytics_workspace.management.tags), k)])
     error_message = "ADR-0002 required tags"
   }
+}
+
+run "security_contact_dp7" {
+  command = apply # against the mock provider only
+
+  assert {
+    condition     = azurerm_security_center_contact.default.name == "default"
+    error_message = "DP7: the subscription's single contact is named default"
+  }
+  assert {
+    condition     = azurerm_security_center_contact.default.alert_notifications && azurerm_security_center_contact.default.alerts_to_admins
+    error_message = "DP7: alerts to the contact and to subscription owners"
+  }
+}
+
+run "contact_email_must_be_valid" {
+  command = plan
+  variables {
+    security_contact_email = "not-an-address"
+  }
+  expect_failures = [var.security_contact_email]
 }
 
 run "cap_cannot_be_raised" {
