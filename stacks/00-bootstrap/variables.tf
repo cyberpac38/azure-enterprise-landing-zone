@@ -97,3 +97,31 @@ variable "state_blob_logging_enabled" {
   description = "Send state-account blob logs to law-mgmt-prod-eus2-001 (WP3). false only when rebuilding before 10-management exists."
   default     = true
 }
+
+variable "alz_root_management_group" {
+  type        = string
+  description = "Name of the ALZ intermediate root management group created by stacks/20-alz-core (ADR-0002 Amendment 1)."
+  default     = "mg-alz"
+}
+
+variable "rbac_admin_allowed_role_ids" {
+  type        = list(string)
+  description = "Built-in role IDs the apply identity may assign (to service principals only) at mg-alz. Must equal lib/alz/policy-identity-allow-list.tsv."
+  default = [
+    "17d1049b-9a84-46fb-8f53-869881c3d3ab", # Storage Account Contributor
+    "4939a1f6-9ae0-4e48-a1e0-f2cbe897382d", # SQL Managed Instance Contributor
+    "6d8ee4ec-f05a-4a1d-8b00-a9b17e38b437", # SQL Server Contributor
+    "de139f84-1756-47ae-9be6-808fbbe84772", # Website Contributor
+    "9980e02c-c2be-4d73-94e8-173b1dc7cf3c", # Virtual Machine Contributor
+  ]
+
+  validation {
+    condition = alltrue([for id in var.rbac_admin_allowed_role_ids : can(regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", id))]) && length(setintersection(var.rbac_admin_allowed_role_ids, [
+      "8e3af657-a8ff-443c-a75c-2fe8c4bcb635", # Owner
+      "b24988ac-6180-42a0-ab88-20f7382dd24c", # Contributor
+      "18d7d88d-d35e-4fb5-a5c3-7773c20a72d9", # User Access Administrator
+      "f58310d9-a9f6-439a-9e8d-f62e7b41a168", # Role Based Access Control Administrator
+    ])) == 0
+    error_message = "Role IDs must be lower-case GUIDs and must not include Owner, Contributor, User Access Administrator or RBAC Administrator."
+  }
+}

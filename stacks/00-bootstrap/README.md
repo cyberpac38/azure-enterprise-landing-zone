@@ -54,3 +54,17 @@ terraform plan -lock=false
 ```
 
 `state_owner_object_id` is explicit (WP2) so that a plan run by anyone else, including CI, never proposes moving the owner's state access to the caller. CI reads it from the repository variable `AZURE_STATE_OWNER_OBJECT_ID`.
+
+## Management group roles (WP4 Step 3)
+
+`azurerm_role_assignment.mg` grants five roles at `mg-alz` (ADR-0003 D7), never at Tenant Root:
+
+| Key | Principal | Role |
+|---|---|---|
+| `plan_alz_reader` | plan identity | Reader |
+| `apply_alz_mg_contributor` | apply identity | Management Group Contributor |
+| `apply_alz_policy_contributor` | apply identity | Resource Policy Contributor |
+| `apply_alz_rbac_admin` | apply identity | Role Based Access Control Administrator, **conditioned**: may write or delete only assignments of the roles in `rbac_admin_allowed_role_ids` (= `lib/alz/policy-identity-allow-list.tsv`), and write them only for service principals |
+| `owner_alz_reader` | owner (`state_owner_object_id`) | Reader (WP4 DP3 A: writes need time-boxed elevation) |
+
+Applying this needs User Access Administrator at `mg-alz`, so the owner applies it under GA elevation. `tests/mg-roles.tftest.hcl` asserts the scope, the roles and the condition.
