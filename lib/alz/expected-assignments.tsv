@@ -1,0 +1,16 @@
+management_group	policy_assignment
+mg-alz	Audit-ResourceRGLocation
+mg-alz	Deny-Classic-Resources
+mg-alz	Deny-UnmanagedDisk
+mg-alz	Enforce-Allowed-Locs
+mg-alz	Enforce-Required-Tags
+mg-corp	Deny-Public-IP-On-NIC
+mg-decommissioned	Enforce-ALZ-Decomm
+mg-identity	Deny-MgmtPorts-Internet
+mg-identity	Deny-Subnet-Without-Nsg
+mg-landingzones	Deny-IP-forwarding
+mg-landingzones	Deny-MgmtPorts-Internet
+mg-landingzones	Deny-Storage-http
+mg-landingzones	Deny-Subnet-Without-Nsg
+mg-landingzones	Enforce-TLS-SSL-Q225
+mg-sandbox	Enforce-ALZ-Sandbox

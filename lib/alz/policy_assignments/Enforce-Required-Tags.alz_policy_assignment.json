@@ -1,0 +1,25 @@
+{
+  "apiVersion": "2024-04-01",
+  "dependsOn": [],
+  "location": "uksouth",
+  "name": "Enforce-Required-Tags",
+  "properties": {
+    "definitionVersion": "2.*.*",
+    "description": "Resources and resource groups must carry the six ADR-0002 tags.",
+    "displayName": "Required tags (ADR-0002)",
+    "enforcementMode": "Default",
+    "metadata": {
+      "source": "lib/alz (WP4)"
+    },
+    "nonComplianceMessages": [
+      {
+        "message": "Resources and resource groups must carry the six ADR-0002 tags."
+      }
+    ],
+    "notScopes": [],
+    "parameters": {},
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policySetDefinitions/Enforce-Required-Tags",
+    "scope": "/providers/Microsoft.Management/managementGroups/placeholder"
+  },
+  "type": "Microsoft.Authorization/policyAssignments"
+}

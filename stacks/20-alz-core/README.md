@@ -1,23 +1,12 @@
 # 20-alz-core
 
-**Status:** not started (WP4).
+ALZ management groups, tailored policy and subscription placement (ADR-0003 D1-D5, WP4).
 
-## Purpose
+- Module `Azure/avm-ptn-alz/azurerm` 0.23.0, sourced from git at the commit of tag v0.23.0 (checkov CKV_TF_1), provider `Azure/alz` `= 0.22.1`, library `platform/alz@2026.04.2` plus `lib/alz/`.
+- 11 management groups under Tenant Root: `mg-alz` → `mg-platform` (`mg-management`, `mg-connectivity`, `mg-identity`, `mg-security`), `mg-landingzones` (`mg-corp`, `mg-online`), `mg-sandbox`, `mg-decommissioned`. No `local`.
+- 15 policy assignments, listed in `lib/alz/expected-assignments.tsv`; reasons for everything excluded in `lib/alz/README.md`.
+- The platform subscription is placed in `mg-management`.
 
-`Azure/avm-ptn-alz` `= 0.23.0` with `platform/alz@2026.04.2` plus `lib/alz/`: 11 management groups, tailored policy assignments, custom policies, subscription placement.
+**First create and rollback are owner-only, under time-boxed elevation** (WP4 DP1/DP2): the pipeline has no rights at Tenant Root, and creating `mg-alz` or moving the subscription needs them. After the first create, CI plans and applies changes inside `mg-alz`.
 
-## Inputs
-
-`10-management` outputs via remote state; subscription IDs (CI variables, never committed).
-
-## Outputs
-
-Management group IDs.
-
-## Dependencies
-
-`10-management`.
-
-## Deploy / destroy
-
-See the work package and `docs/runbooks/` (written in WP7).
+Rollback: owner `terraform destroy` under elevation, after the 00-bootstrap role assignments at `mg-alz` are removed. The subscription moves back to Tenant Root (`subscription_placement_destroy_behavior = "default"`: the tenant default management group, Tenant Root while hierarchy settings are unset).
