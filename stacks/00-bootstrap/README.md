@@ -18,7 +18,7 @@ Remote Terraform state for every stack, and the two GitHub Actions OIDC identiti
 | Role assignment | repository owner | Storage Blob Data Contributor on the account (state migration, break-glass) |
 | Diagnostic setting | `diag-stateblob-to-law-mgmt` | Blob read/write/delete logs to `law-mgmt-prod-eus2-001` (WP3). Inside the lock, so owned here. `state_blob_logging_enabled = false` to rebuild before 10-management exists |
 
-Nothing is assigned at management-group or Tenant Root scope. Management-group roles for the apply identity are granted in WP4.
+Nothing is assigned at Tenant Root scope. At `mg-alz` this stack grants five roles (WP4 Step 3, below); nothing else at management-group scope.
 
 ## Inputs
 
