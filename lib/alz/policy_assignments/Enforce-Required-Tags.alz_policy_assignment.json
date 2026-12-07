@@ -4,7 +4,6 @@
   "location": "uksouth",
   "name": "Enforce-Required-Tags",
   "properties": {
-    "definitionVersion": "2.*.*",
     "description": "Resources and resource groups must carry the six ADR-0002 tags.",
     "displayName": "Required tags (ADR-0002)",
     "enforcementMode": "Default",
