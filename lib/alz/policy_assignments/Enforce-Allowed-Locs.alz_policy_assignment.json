@@ -4,7 +4,6 @@
   "location": "uksouth",
   "name": "Enforce-Allowed-Locs",
   "properties": {
-    "definitionVersion": "2.*.*",
     "description": "Resources and resource groups only in East US 2 and Central US.",
     "displayName": "Allowed locations (ADR-0002)",
     "enforcementMode": "Default",

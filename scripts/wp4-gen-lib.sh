@@ -92,11 +92,16 @@ asg(){ # name display description set params-json
     | .properties.policyDefinitionId = ("/providers/Microsoft.Management/managementGroups/placeholder/providers/Microsoft.Authorization/policySetDefinitions/" + $s)
     | .properties.parameters = $p
     | .properties.nonComplianceMessages = [{"message": $ds}]
-    | .properties.metadata = {"source":"lib/alz (WP4)"}' "$ASST" > "$O/policy_assignments/$1.alz_policy_assignment.json"; }
+    | .properties.metadata = {"source":"lib/alz (WP4)"}
+    | del(.properties.definitionVersion)' "$ASST" > "$O/policy_assignments/$1.alz_policy_assignment.json"; }
+# The template (Deny-Storage-http) pins definitionVersion 2.*.* to ITS definition. Our sets declare no version, so a
+# copied pin fails with PolicySetDefinitionVersionNotFound (WP4 Step 2d). Our assignments carry no definitionVersion.
 asg Enforce-Allowed-Locs  "Allowed locations (ADR-0002)" "Resources and resource groups only in East US 2 and Central US." Enforce-Allowed-Locs '{"listOfAllowedLocations":{"value":["eastus2","centralus"]}}'
 asg Enforce-Required-Tags "Required tags (ADR-0002)" "Resources and resource groups must carry the six ADR-0002 tags." Enforce-Required-Tags '{}'
 
 # 5 checks on what was generated
+for af in "$O"/policy_assignments/*.json; do
+  jq -e '.properties | has("definitionVersion") | not' "$af" > /dev/null || { echo "STOP: $(basename "$af") pins definitionVersion" >&2; exit 1; }; done
 jq -e '.management_groups | length == 11 and all(.id | startswith("mg-")) and (map(.id) | index("mg-local") | not)' \
   "$O/architecture_definitions/lz.alz_architecture_definition.json" > /dev/null || { echo "STOP: architecture not 11 mg- groups" >&2; exit 1; }
 n=$(cat "$O"/archetype_definitions/*.json | jq -s '[.[].policy_assignments[]] | length')
