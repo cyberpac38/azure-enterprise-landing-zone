@@ -2,6 +2,9 @@
 # approved in the `production` environment, can change Azure.
 # Public repository: logs, job summaries and artifacts are public. Plan files are never uploaded;
 # only ID-free "<actions> <address>" summaries are (scripts/plan-summary.sh).
+# ADR-0004: logs are public artifacts. GitHub prints every step's env and `with:` values in the step
+# header before the step runs, so `::add-mask::` cannot hide them. Identifiers therefore come from
+# secrets (masked before printing); credentials never do (OIDC only). No personal data enters CI.
 name: terraform-ci
 
 on:
@@ -127,20 +130,13 @@ jobs:
       STACK: ${{ matrix.stack }}
       ARM_USE_OIDC: "true"
       ARM_USE_AZUREAD: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_PLAN }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_PLAN }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_tag_owner: ${{ vars.TAG_OWNER }}
-      TF_VAR_state_owner_object_id: ${{ vars.AZURE_STATE_OWNER_OBJECT_ID }}
+      TF_VAR_state_owner_object_id: ${{ secrets.AZURE_STATE_OWNER_OBJECT_ID }}
     steps:
-      - name: Mask identifiers in later output
-        working-directory: .
-        run: |
-          echo "::add-mask::${ARM_TENANT_ID}"
-          echo "::add-mask::${ARM_SUBSCRIPTION_ID}"
-          echo "::add-mask::${ARM_CLIENT_ID}"
-          echo "::add-mask::${TF_VAR_state_owner_object_id}"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -233,20 +229,13 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ARM_USE_OIDC: "true"
       ARM_USE_AZUREAD: "true"
-      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID_APPLY }}
-      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID_APPLY }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_tag_owner: ${{ vars.TAG_OWNER }}
-      TF_VAR_state_owner_object_id: ${{ vars.AZURE_STATE_OWNER_OBJECT_ID }}
+      TF_VAR_state_owner_object_id: ${{ secrets.AZURE_STATE_OWNER_OBJECT_ID }}
     steps:
-      - name: Mask identifiers in later output
-        working-directory: .
-        run: |
-          echo "::add-mask::${ARM_TENANT_ID}"
-          echo "::add-mask::${ARM_SUBSCRIPTION_ID}"
-          echo "::add-mask::${ARM_CLIENT_ID}"
-          echo "::add-mask::${TF_VAR_state_owner_object_id}"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
