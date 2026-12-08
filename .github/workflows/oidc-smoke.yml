@@ -1,5 +1,6 @@
 # WP1 acceptance: proves OIDC works for each identity and that a pull request
 # can neither obtain the apply identity (V7) nor write Terraform state (V5a).
+# Identifiers come from secrets so they are masked in step headers (ADR-0004).
 name: oidc-smoke
 
 on:
@@ -25,9 +26,9 @@ jobs:
     steps:
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID_PLAN }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID_PLAN }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: V6 login works
         run: az account show --query "{name:name, user:user.type}" -o table
       - name: V5a state write must be refused
@@ -61,10 +62,10 @@ jobs:
     steps:
       - name: V7 exchange a PR token for the apply identity (must be refused, no matching credential)
         env:
-          APPLY_ID: ${{ vars.AZURE_CLIENT_ID_APPLY }}
-          TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          APPLY_ID: ${{ secrets.AZURE_CLIENT_ID_APPLY }}
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         run: |
-          [ -n "$APPLY_ID" ] && [ -n "$TENANT_ID" ] || { echo "::error::V7 OPEN: variables missing"; exit 1; }
+          [ -n "$APPLY_ID" ] && [ -n "$TENANT_ID" ] || { echo "::error::V7 OPEN: identifier secrets missing"; exit 1; }
           TOKEN=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
                   "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" | jq -r .value)
           if az login --service-principal -u "$APPLY_ID" --tenant "$TENANT_ID" \
@@ -88,8 +89,8 @@ jobs:
     steps:
       - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID_APPLY }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID_APPLY }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: V6 login works
         run: az account show --query "{name:name, user:user.type}" -o table
