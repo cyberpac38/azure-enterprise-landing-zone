@@ -93,6 +93,8 @@ This Contributor is the *deployer's* right to create resources in its own subscr
 | Cost line | US$0 |
 | Rollback | `terraform destroy` of 30 |
 
+**Design constraint (WP4 F-013):** NetworkWatcherRG and the East US 2 Network Watcher are created by Terraform in this stack, with the six ADR-0002 tags, **before** the first VNet. Azure otherwise creates them automatically without tags, and `Enforce-Required-Tags` (Deny, `mg-alz`) refuses that, so the VNet deployment would fail. WP4 deleted the old untagged ones (DP6 A).
+
 ## WP6: Landing zone
 
 | | |
