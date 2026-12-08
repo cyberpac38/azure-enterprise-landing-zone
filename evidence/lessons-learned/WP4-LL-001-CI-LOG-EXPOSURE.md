@@ -49,12 +49,12 @@ The contact email is also the repository owner's public commit-author address, s
 
 | # | Action | Status |
 |---|---|---|
-| C1 | PR #22 closed unmerged; branch deleted | Step 6c |
-| C2 | Repository variables `AZURE_SECURITY_CONTACT_EMAIL` and `_PHONE` deleted | Step 6c |
-| C3 | Logs of run 47916877356 deleted (owner approval 2026-12-08) | Step 6d |
-| C4 | Defender security contact set by a recorded owner action (`az rest`, values typed at a hidden prompt), outside CI (DP7 A) | Step 6c |
-| C5 | Five identifiers moved to GitHub secrets; masking steps removed; `oidc-smoke` uses secrets (ADR-0004) | Step 6d |
-| C6 | Logs of earlier runs that contain identifiers deleted after the WP4 evidence quotes what it needs | Step 7 |
+| C1 | PR #22 closed unmerged; branch deleted | Done, Step 6c (2026-12-08) |
+| C2 | Repository variables `AZURE_SECURITY_CONTACT_EMAIL` and `_PHONE` deleted | Done, Step 6c |
+| C3 | Logs of run 47916877356 deleted (owner approval 2026-12-08) | Done, Step 6d |
+| C4 | Defender security contact set by a recorded owner action (`az rest`, values typed at a hidden prompt), outside CI (DP7 A) | Done, Step 6c |
+| C5 | Five identifiers moved to GitHub secrets; masking steps removed; `oidc-smoke` uses secrets (ADR-0004) | Done, PR #23 (be1c292); PR, smoke and push run logs scanned clean |
+| C6 | Logs of earlier runs that contain identifiers, emails or phone numbers deleted (scan, owner confirmation, verified) | Step 7 (`PURGE_DONE_AT` in `docs/validation/wp4/runs.env`; validator V15f) |
 
 ## Preventive controls
 
@@ -64,4 +64,4 @@ The contact email is also the repository owner's public commit-author address, s
 
 ## Final disposition
 
-Open until the WP4 gate. It closes when: C1-C6 are done; the WP4 validator's exposure checks pass on `main` after the fix; and the residual risk (past exposure of non-rotatable identifiers) is accepted in ADR-0004, which the owner accepted on 2026-12-08.
+Open until the WP4 gate. It closes when C1-C6 are done and `scripts/wp4-validate.sh` passes on `main`, in particular V15a-V15f (exposure controls and the scanner's positive control) and V16 (findings register). The findings it produced are tracked as controls, not prose, in [`evidence/findings-register.tsv`](../findings-register.tsv): F-001 (identifier exposure, closed by secrets), F-002 (personal data in CI, closed by ADR-0004 and V15), F-003 (past exposure of non-rotatable identifiers: accepted residual risk with boundary, owner, quarterly review, detection V15d and expansion control V15b/V15c/V15f), F-004 (log purge) and F-005 (the contact write's private activity-log copy, expiring 2027-01-08).
