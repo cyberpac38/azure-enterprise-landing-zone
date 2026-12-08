@@ -15,7 +15,7 @@ STATE_RG=rg-tfstate-prod-eus2-001; SA=stlztfstateprodeus2001; RUNS=docs/validati
 S20=stacks/20-alz-core; S00=stacks/00-bootstrap
 # Built-in role definition IDs (public, identical in every tenant)
 OWNER=8e3af657-a8ff-443c-a75c-2fe8c4bcb635; CONTRIB=b24988ac-6180-42a0-ab88-20f7382dd24c; UAA=18d7d88d-d35e-4fb5-a5c3-7773c20a72d9
-READER=acdd72a7-3385-48ef-bd42-f606fba81ae7; MGC=5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c; RPC=36243c78-bf99-498c-9df9-86d9f7d0f1c8
+READER=acdd72a7-3385-48ef-bd42-f606fba81ae7; MGC=5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c; RPC=36243c78-bf99-498c-9df9-86d9f8d28608
 RBACADM=f58310d9-a9f6-439a-9e8d-f62e7b41a168
 MGS="mg-alz mg-platform mg-landingzones mg-corp mg-online mg-sandbox mg-security mg-management mg-connectivity mg-identity mg-decommissioned"
 SECRETS="AZURE_CLIENT_ID_APPLY AZURE_CLIENT_ID_PLAN AZURE_STATE_OWNER_OBJECT_ID AZURE_SUBSCRIPTION_ID AZURE_TENANT_ID"
@@ -65,6 +65,14 @@ RA=$( { for m in $MGS; do az role assignment list --scope "$MGP/$m" -o json 2>/d
 nmg=$(cut -f1 <<<"$RA" | grep -c '^mg-' || true)
 [ "$nmg" -ge 5 ] || { echo "OPEN  could read only $nmg role assignments at mg- scopes (expect >= 5): missing Reader at mg-alz?"; exit 2; }
 roles(){ awk -F'\t' -v p="$1" '$2==p {print $1" "$3}' <<<"$RA" | sort | paste -sd' '; }
+
+# V0 built-in role ID constants above = Azure's built-in definitions by name (Step 7 defect: a mistyped
+# Resource Policy Contributor ID made V8 fail; constants are now proven live before any check relies on them)
+bad0=""; for kv in "Owner:$OWNER" "Contributor:$CONTRIB" "User Access Administrator:$UAA" "Reader:$READER" \
+  "Management Group Contributor:$MGC" "Resource Policy Contributor:$RPC" "Role Based Access Control Administrator:$RBACADM"; do
+  live=$(az role definition list --name "${kv%%:*}" --query "[?roleType=='BuiltInRole'].name | [0]" -o tsv 2>/dev/null)
+  [ "$live" = "${kv##*:}" ] || bad0="$bad0 ${kv%%:*}(const=${kv##*:} live=${live:-none})"; done
+[ -z "$bad0" ] && pass "V0 7 built-in role ID constants = live built-in definitions" || fail "V0 built-in role ID constants:$bad0"
 
 # V1 management group hierarchy (exact IDs and parents; mg-alz directly under Tenant Root; nothing extra)
 bad=""
