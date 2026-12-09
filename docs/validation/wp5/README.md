@@ -41,3 +41,9 @@ Lesson from Step 0c: a phone-number regex without a leading `+` also matches dat
 ## Register `control_type` codes
 
 Inferred from the WP4 rows and the owner's rule (not written down in WP4): 1 design constraint, 2 validator, 3 test, 4 monitoring, 5 accepted residual risk, 6 remediation plan, 7 ADR, 8 runbook or lessons learned, 9 exception with expiry.
+
+Result (2026-12-09, accepted by the owner): PR #25 merged as `f10baa0`; push run 48321270169 compared clean with no apply; `register-daily` dispatch run 48321987774 passed; `platform-validate.sh` PASS on `main` (33 checks); `wp4-validate.sh` PASS on the branch (37).
+
+## Step 2: subnet-NSG deny at `mg-management` (DP1 A, F-020)
+
+`scripts/wp4-gen-lib.sh` maps `management` to a new `lz_management` archetype that adds the existing ALZ `Deny-Subnet-Without-Nsg` assignment; `lib/alz` regenerated from `platform/alz@2026.04.2`; `expected-assignments.tsv` 16 rows. Before the change, the unchanged generator must reproduce the committed `lib/alz` exactly (proves the right upstream library). CI plan of `20-alz-core`: exactly one create. After the CI apply: assignment read back (enforcement Default, no parameters, no identity) and preflight probes on subscription 1, nothing created: a VNet whose subnet has no NSG is refused; a VNet whose subnet has an NSG, and a VNet with no subnets (the Step 4 pattern), are accepted. F-020 closes in the Step 3 PR with a platform validator check for the probe.

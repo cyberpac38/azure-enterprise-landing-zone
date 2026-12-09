@@ -10,7 +10,7 @@ mkdir -p "$O/architecture_definitions" "$O/archetype_definitions" "$O/policy_set
 # 1 architecture: 11 MGs with the mg- prefix (ADR-0002 Amendment 1), no `local` (ADR-0003 D3)
 jq --sort-keys '
   {"root":"lz_root","platform":"lz_platform","landing_zones":"lz_landing_zones","corp":"lz_corp",
-   "identity":"lz_identity","connectivity":"lz_connectivity"} as $arch
+   "identity":"lz_identity","connectivity":"lz_connectivity","management":"lz_management"} as $arch
   | {"alz":"ALZ","platform":"Platform","management":"Management","connectivity":"Connectivity","identity":"Identity",
      "security":"Security","landingzones":"Landing zones","corp":"Corp","online":"Online","sandbox":"Sandbox",
      "decommissioned":"Decommissioned"} as $dn
@@ -36,6 +36,9 @@ arch landing_zones  lz_landing_zones  "Deny-IP-forwarding,Deny-MgmtPorts-Interne
 arch corp           lz_corp           "Deny-Public-IP-On-NIC" "" ""
 arch identity       lz_identity       "Deny-MgmtPorts-Internet,Deny-Subnet-Without-Nsg" "" ""
 arch connectivity   lz_connectivity   "" "" ""
+# WP5 DP1 A (register F-020): the hub VNet lives in subscription 1, which is in mg-management, so the subnet-NSG deny
+# is assigned there too. The upstream management archetype has no assignments; this adds the existing ALZ one.
+arch management     lz_management     "" "Deny-Subnet-Without-Nsg" ""
 
 # 3 custom set definitions (ADR-0003 D5 "Add"), built from built-in definitions, in the upstream set-definition shape
 SETT=$(f Enforce-ALZ-Sandbox.alz_policy_set_definition.json)
