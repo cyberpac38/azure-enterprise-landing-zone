@@ -6,10 +6,10 @@ Source of truth for the design: [ADR-0003](../adr/0003-landing-zone-architecture
 
 ```mermaid
 flowchart TB
-  root["Tenant Root Group<br/>(no project role assignments after Phase 7)"]
+  root["Tenant Root Group<br/>no role assignments; 3 Microsoft-managed<br/>policy assignments pinned (MFA, region block)"]
   alz["mg-alz<br/>Deny classic resources, unmanaged disks<br/>Allowed locations: eastus2, centralus<br/>Required tags"]
   plat["mg-platform"]
-  mgmt["mg-management"]
+  mgmt["mg-management<br/>NSG on subnets (Deny)"]
   conn["mg-connectivity"]
   idn["mg-identity"]
   sec["mg-security"]
@@ -68,7 +68,40 @@ Notes:
 - Each stack has its own state file in the same storage account ([ADR-0001](../adr/0001-repository-strategy.md)).
 - The RBAC Administrator condition lets the pipeline assign only the roles on the E4 allow-list. Owner, Contributor and User Access Administrator are never on it.
 
-## 3. Design-area coverage
+## 3. Hub network (WP5)
+
+```mermaid
+flowchart TB
+  subgraph sub1["Subscription 1 (mg-management), East US 2"]
+    subgraph nwrg["NetworkWatcherRG"]
+      nw["NetworkWatcher_eastus2<br/>created first (F-013), free;<br/>no flow logs until WP6 (F-025)"]
+    end
+    subgraph crg["rg-connectivity-prod-eus2-001"]
+      subgraph hub["vnet-hub-prod-eus2-001  10.100.0.0/22"]
+        snet["snet-shared-prod-eus2-001<br/>10.100.0.0/26, empty,<br/>no default outbound access"]
+        gw["GatewaySubnet 10.100.1.0/27<br/>reserved, not created"]
+        fw["AzureFirewallSubnet 10.100.2.0/26<br/>reserved, not created"]
+        bas["AzureBastionSubnet 10.100.3.0/26<br/>reserved, not created"]
+      end
+      nsg["nsg-shared-prod-eus2-001<br/>Azure default rules only"]
+    end
+  end
+  spokes["Spokes 10.101.0.0/16 and up<br/>(WP6, peered to the hub)"]
+  nsg --- snet
+  hub -.future peering.- spokes
+
+  classDef res fill:#eef,stroke:#446;
+  classDef reserved fill:#f7f7f7,stroke:#999,stroke-dasharray: 4 3;
+  class nw,snet,nsg res;
+  class gw,fw,bas,spokes reserved;
+```
+
+Notes:
+- Address plan and reserved ranges: [ADR-0005](../adr/0005-hub-network-address-plan.md). Microsoft default names for the watcher: [ADR-0002](../adr/0002-naming-and-region.md) Amendment 2.
+- The subnet is declared inline on the VNet so its NSG is attached in the same request; `Deny-Subnet-Without-Nsg` at `mg-management` refuses a subnet without one.
+- Everything shown is free. Checked live by `scripts/platform-validate.sh` P19 and P21.
+
+## 4. Design-area coverage
 
 | ALZ design area | Coverage |
 |---|---|

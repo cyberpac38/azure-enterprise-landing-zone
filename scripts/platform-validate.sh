@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Platform baseline controls P0-P21: the controls inherited from WP1-WP4 that must keep running in every later gate
+# Platform baseline controls P0-P22: the controls inherited from WP1-WP4 that must keep running in every later gate
 # (WP5 DP2 A). Carried from scripts/wp4-validate.sh, which stays unchanged as the WP4 record; check numbers keep the
 # WP4 numbers (V<n> -> P<n>) so the findings register can be traced. Dropped: WP4 V11 (historical WP4 run evidence)
 # and the WP4 V13 resource-type baseline (each work package checks its own resource baseline; F-023). Added: P17 (F-005),
-# P7b (F-020), P18 (F-022), P19 (F-013), P20 (F-024), P21 (F-025, ADR-0005).
+# P7b (F-020), P18 (F-022), P19 (F-013), P20 (F-024), P21 (F-025, ADR-0005),
+# P22 (F-028).
 # READ-ONLY: az (GET, preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -356,6 +357,18 @@ npip=$(az resource list --resource-type Microsoft.Network/publicIPAddresses --qu
 [ "$hs" = "10.100.0.0/22 subnets=[snet-shared-prod-eus2-001:10.100.0.0/26:nsg-shared-prod-eus2-001:outbound=false:ipconf=0] peerings=0 ddos=false" ] && [ "$nr $npip" = "0 0" ] \
   && pass "P21 hub = ADR-0005: 10.100.0.0/22, one subnet 10.100.0.0/26 with its NSG, no default outbound, 0 IP configurations, 0 peerings, no DDoS plan; 0 custom NSG rules; 0 public IPs (F-025 boundary)" \
   || fail "P21 hub: [${hs:-not readable}] custom NSG rules=${nr:-?} public IPs=${npip:-?}"
+
+# P22 F-028: every work package before the newest validator has its gate recorded in docs/validation/gate-record.tsv
+# (exit 0), and README.md states exactly that range as closed. The newest package is recorded by the post-gate record
+# step of its close-out, so repository status text cannot silently lag the gates.
+GR=docs/validation/gate-record.tsv
+lw=$(ls scripts/wp*-validate.sh 2>/dev/null | sed -nE 's#^scripts/wp([0-9]+)-validate\.sh$#\1#p' | sort -n | tail -1)
+if [ ! -f "$GR" ] || [ -z "$lw" ]; then fail "P22 F-028: $GR or scripts/wpN-validate.sh missing"
+else rec=$(awk -F'\t' 'NR>1 && $3=="0" {sub(/^wp/,"",$1); print $1}' "$GR" | sort -n | paste -sd' ')
+  mx=$(tr ' ' '\n' <<<"$rec" | tail -1); miss=""; for i in $(seq 1 $((lw-1))); do grep -qw "$i" <<<"$rec" || miss="$miss wp$i"; done
+  rd=$(grep -c "WP0-WP${mx} closed" README.md)
+  [ -z "$miss" ] && [ "$rd" -ge 1 ] && pass "P22 F-028: gates recorded for wp$(sed 's/ /, wp/g' <<<"$rec") (newest validator wp$lw); README.md states WP0-WP$mx closed" \
+    || fail "P22 F-028: unrecorded gates [${miss# }] (newest validator wp$lw); README.md 'WP0-WP$mx closed' lines=$rd"; fi
 
 echo "----"
 [ $f -gt 0 ] && { echo "RESULT: FAIL ($f fail, $o open)"; exit 1; }
