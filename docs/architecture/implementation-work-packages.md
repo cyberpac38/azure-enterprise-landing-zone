@@ -95,6 +95,8 @@ This Contributor is the *deployer's* right to create resources in its own subscr
 
 **Design constraint (WP4 F-013):** NetworkWatcherRG and the East US 2 Network Watcher are created by Terraform in this stack, with the six ADR-0002 tags, **before** the first VNet. Azure otherwise creates them automatically without tags, and `Enforce-Required-Tags` (Deny, `mg-alz`) refuses that, so the VNet deployment would fail. WP4 deleted the old untagged ones (DP6 A).
 
+**Delivered 2026-12-09 (owner decisions DP1-DP8 A, `docs/validation/wp5/`):** `Deny-Subnet-Without-Nsg` added at `mg-management` (subscription 1 had no subnet-NSG deny); `NetworkWatcherRG` and `NetworkWatcher_eastus2` by Terraform before the VNet (Microsoft default names, ADR-0002 Amendment 2); hub `10.100.0.0/22` with one inline subnet `10.100.0.0/26` carrying its NSG (ADR-0005); flow logs deferred to WP6 (register F-025). Inherited controls moved to `scripts/platform-validate.sh` (P0-P21); gate `scripts/wp5-validate.sh`.
+
 ## WP6: Landing zone
 
 | | |

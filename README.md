@@ -1,6 +1,6 @@
 # Azure Enterprise Landing Zone
 
-> Status: Phase 5 in progress. WP1 deployed remote state and the OIDC pipeline identities ([evidence](docs/validation/wp1/README.md)); the management group and policy layers are not deployed yet.
+> Status: Phase 5 in progress. Deployed so far: remote state and OIDC pipeline identities (WP1), CI pipeline (WP2), central logging (WP3), management groups and policy (WP4), hub network (WP5). Gate results: [docs/validation/gate-record.tsv](docs/validation/gate-record.tsv); evidence per work package in [docs/validation/](docs/validation/).
 
 ## Business problem
 
@@ -41,4 +41,4 @@ Azure Landing Zone architecture (Microsoft ALZ) with a tailored policy set, impl
 | 2. Azure subscription validation | Closed |
 | 3. Repository initialisation | Closed |
 | 4. Architecture design | Closed: [ADR-0003](docs/adr/0003-landing-zone-architecture.md) |
-| 5. Implementation (WP0–WP7) | WP0 closed; WP1 in validation |
+| 5. Implementation (WP0–WP7) | WP0-WP4 closed (phase gates PASS, [gate record](docs/validation/gate-record.tsv)); WP5 in progress |

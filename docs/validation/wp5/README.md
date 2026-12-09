@@ -68,3 +68,44 @@ Result (2026-12-09, accepted by the owner): the first PR plan failed at `init` (
 `rg-connectivity-prod-eus2-001`, `nsg-shared-prod-eus2-001` (no custom rules) and `vnet-hub-prod-eus2-001` (`10.100.0.0/22`) with one inline subnet, `snet-shared-prod-eus2-001` (`10.100.0.0/26`), carrying the NSG in the same request and no default outbound access. Inline because, in the azurerm 5.15.0 schema, `azurerm_subnet.network_security_group_id` is computed-only and the NSG can be set only through the write-only `network_security_group_id_wo` (never stored, so drift is not corrected unless `_wo_version` is bumped). Step 0 S0.7 listed both attribute names; reading the plain one as settable was wrong (it is computed-only). Offline test `tests/hub.tftest.hcl`. Reserved ranges are not created.
 
 Controls: F-024 (state preflight before a new stack's first PR: `scripts/state-preflight.sh`; CI plan `init` names the cause; P20 detection), F-025 (flow logs deferred, DP7 A; boundary = empty hub, checked by P21). The CI workflow change makes this PR plan every stack: `00`, `10` and `20` must show no changes; `30` exactly 3 creates.
+
+Result (2026-12-09, accepted by the owner): PR #28 merged as `89b04fd`; push run 48387895158 compared `10-management` and `20-alz-core` clean (no apply) and applied `30-connectivity`. Read-back: hub `10.100.0.0/22`, one subnet `10.100.0.0/26` carrying `nsg-shared-prod-eus2-001`, no default outbound access, 0 custom NSG rules, six tags. `NetworkWatcher_eastus2` is still the only watcher: creating the VNet did not make Azure add an untagged one, so F-013 is proven in real conditions. Resource types = WP4 baseline + watcher, NSG, VNet. `platform-validate.sh` PASS (38, including P19, P20, P21); `wp4-validate.sh` FAIL on V13 resource types only (F-023).
+
+## Step 5: close-out
+
+`scripts/wp5-validate.sh` is the WP5 gate (W0-W5): every platform control (P0-P21), the WP5 resource-type baseline (successor of WP4 V13, F-023), no billable network resource, the three Azure changes applied only through compared CI runs, the register rows WP5 resolved, and the documents below. `docs/validation/wp5/runs.env` holds its inputs (public run IDs, resource types; no identifiers). Lessons: [WP5-LL-001](../../evidence/lessons-learned/WP5-LL-001-CONNECTIVITY.md) (register F-026, F-027 added). WP5 closes only when `phase-gate.sh wp5` returns PASS.
+
+After the gate (register F-028): a record PR adds the `wp5` row to [`gate-record.tsv`](../gate-record.tsv) and changes `README.md` to "WP0-WP5 closed". `platform-validate.sh` P22 fails any later gate while a gate before the newest validator is unrecorded or the README range disagrees, so status text cannot lag silently again (WP4's README did).
+
+### Acceptance
+
+| Work-package acceptance | Evidence | Check |
+|---|---|---|
+| Creating a subnet without an NSG is denied | Preflight on subscription 1: refused by `Deny-Subnet-Without-Nsg`; with an NSG accepted | P7b (every gate), Step 2 verify |
+| No billable network resource exists (resource list reviewed) | Resource types = WP5 baseline; none of 15 paid network types present | W1, W2, P21 (0 public IPs) |
+| Network Watcher by Terraform, tagged, before the first VNet (F-013) | Step 3 apply before Step 4; one watcher after the VNet | P19 |
+| Hub per ADR-0005 | Address space, one subnet with its NSG, no peering, 0 custom rules | P21, `tests/hub.tftest.hcl` |
+| Inherited controls keep running | P0-P17 carried from WP4; register check in CI and daily | W0, P16 |
+
+### Cost
+
+| Item | Monthly cost | Evidence |
+|---|---|---|
+| VNet, subnet, NSG, Network Watcher | US$0 (no charge for these resources) | W1 baseline; W2 no paid type |
+| Flow logs, connection monitor, packet capture | Not used (DP7: deferred to WP6, F-025) | P19 (0 flow logs, 0 connection monitors) |
+| Gateways, firewall, Bastion, DDoS plan, public IPs | Not deployed (ADR-0003 D6) | W2 |
+| Defender | Built-in Discovery and FoundationalCspm only; Defender cost month-to-date 0 | P13 (F-012) |
+
+WP5 adds nothing to the bill. The budget (US$25, alerts 50/80/100% and forecast) is unchanged (P12).
+
+### Security review
+
+| Area | Position | Control |
+|---|---|---|
+| Network exposure | No public IP; NSG with Azure defaults (inbound from the internet denied); no default outbound access on the subnet; no peering | P21 |
+| Guardrails | Subnet-NSG deny now reaches subscription 1 (`mg-management`); tags and locations enforced from `mg-alz` | P3, P7, P7b |
+| Tenant Root | No role assignments (P10); 3 Microsoft-managed policy assignments pinned (MFA for resource writes and deletes, West Europe block) | P10, P18 (F-022) |
+| Pipeline identities | Unchanged: plan identity read-only on state (F-024 solved without widening it); apply identity Contributor on the subscription only | P8, P9 |
+| Public CI logs (ADR-0004) | Plan summaries ID-free; every run since the fix scanned for identifiers, emails and phones, with a positive control | P15b-P15e |
+| Visibility gap | No flow logs until WP6, bounded to an empty hub | F-025, P21 |
+| Step-script output | Tenant ID printed once into the private chat (not CI, not the repository); scripts now mask at the outermost pipe | F-026 |
