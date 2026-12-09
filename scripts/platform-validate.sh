@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Platform baseline controls P0-P17: the controls inherited from WP1-WP4 that must keep running in every later gate
+# Platform baseline controls P0-P19: the controls inherited from WP1-WP4 that must keep running in every later gate
 # (WP5 DP2 A). Carried from scripts/wp4-validate.sh, which stays unchanged as the WP4 record; check numbers keep the
 # WP4 numbers (V<n> -> P<n>) so the findings register can be traced. Dropped: WP4 V11 (historical WP4 run evidence)
-# and the WP4 V13 resource-type baseline (each work package checks its own resource baseline). Added: P17 (F-005).
+# and the WP4 V13 resource-type baseline (each work package checks its own resource baseline; F-023). Added: P17 (F-005),
+# P7b (F-020), P18 (F-022), P19 (F-013).
 # READ-ONLY: az (GET, preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -143,6 +144,24 @@ np=$(az group list --query "[?starts_with(name,'rg-platform-probe')] | length(@)
 [ "$c1 $c2 $c3 $np" = "refused refused accepted 0" ] \
   && pass "P7 DP5: westeurope RG refused (Enforce-Allowed-Locs), untagged RG refused (Enforce-Required-Tags), tagged eastus2 control accepted, nothing created" \
   || fail "P7 DP5: location=$c1 tags=$c2 control=$c3 probe-RGs=$np"
+
+# P7b F-020 (WP5 DP1 A): a VNet whose subnet has no NSG is refused on subscription 1; the same VNet with an NSG is
+# accepted (positive control). Resource-group preflight in rg-mgmt-prod-eus2-001; nothing is created.
+T=$(mktemp -d); NTAGS='{"owner":"probe","environment":"prod","workload":"connectivity","cost-center":"lab","managed-by":"terraform","repository":"cyberpac38/azure-enterprise-landing-zone"}'
+hd='{"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#","contentVersion":"1.0.0.0","parameters":{"tags":{"type":"object"}},"resources":['
+vn(){ printf '{"type":"Microsoft.Network/virtualNetworks","apiVersion":"2024-05-01","name":"vnet-platform-probe","location":"eastus2","tags":"[parameters('"'"'tags'"'"')]",%s"properties":{"addressSpace":{"addressPrefixes":["10.250.0.0/24"]},"subnets":%s}}' "$1" "$2"; }
+nsg='{"type":"Microsoft.Network/networkSecurityGroups","apiVersion":"2024-05-01","name":"nsg-platform-probe","location":"eastus2","tags":"[parameters('"'"'tags'"'"')]","properties":{}}'
+printf '%s%s]}' "$hd" "$(vn '' '[{"name":"snet-probe","properties":{"addressPrefix":"10.250.0.0/26"}}]')" > "$T/nonsg.json"
+printf '%s%s,%s]}' "$hd" "$nsg" "$(vn '"dependsOn":["[resourceId('"'"'Microsoft.Network/networkSecurityGroups'"'"','"'"'nsg-platform-probe'"'"')]"],' '[{"name":"snet-probe","properties":{"addressPrefix":"10.250.0.0/26","networkSecurityGroup":{"id":"[resourceId('"'"'Microsoft.Network/networkSecurityGroups'"'"','"'"'nsg-platform-probe'"'"')]"}}}]')" > "$T/nsg.json"
+gv(){ az deployment group validate -g rg-mgmt-prod-eus2-001 -n "platform-p7b-$1" -f "$T/$1.json" -p "tags=$NTAGS" -o json 2>&1; }
+jq -e . "$T/nonsg.json" "$T/nsg.json" > /dev/null 2>&1; tj=$?
+o1=$(gv nonsg); r1=$?; o2=$(gv nsg); r2=$?; rm -rf "$T"
+c1=$([ $r1 != 0 ] && grep -q RequestDisallowedByPolicy <<<"$o1" && grep -q Deny-Subnet-Without-Nsg <<<"$o1" && echo refused || echo "rc=$r1")
+c2=$([ $r2 = 0 ] && echo accepted || echo "rc=$r2")
+npv=$(az resource list -o json 2>/dev/null | jq '[.[] | select(.name | test("platform-probe"))] | length')
+[ "$tj $c1 $c2 $npv" = "0 refused accepted 0" ] \
+  && pass "P7b F-020: VNet with a subnet without NSG refused (Deny-Subnet-Without-Nsg); with an NSG accepted; nothing created" \
+  || fail "P7b F-020: templates-json=$tj no-NSG=$c1 with-NSG=$c2 probe resources=$npv"
 
 # P8 apply identity: mg-alz MG Contributor + Resource Policy Contributor + conditioned RBAC Admin; subscription Contributor only
 ar=$(roles "$APPLY_P"); want=$(printf '%s\n' "mg-alz $MGC" "mg-alz $RPC" "mg-alz $RBACADM" "sub $CONTRIB" | sort | paste -sd' ')
@@ -286,6 +305,39 @@ nrd=$(grep -c . <<<"$rd" || true); other=$(grep -vxF -e "$ME" -e "$PLAN_P" -e "$
 have=$(for p in "$ME" "$PLAN_P" "$APPLY_P"; do grep -qxF "$p" <<<"$rd" && echo y || echo n; done | tr -d '\n')  # paste -sd'' is parsed as -sd with no argument (WP5 Step 1 defect)
 [ -n "$WID" ] && [ "$other" = 0 ] && [ "$have" = yyy ] && pass "P17c F-005 readers: exactly owner, plan identity, apply identity ($nrd principals with a role on the workspace)" \
   || fail "P17c F-005 readers: $nrd principals, $other outside the boundary, owner/plan/apply present=$have"
+
+# P18 F-022: the Tenant Root group's policy assignments = the pin. They are Microsoft-managed (mandatory MFA for
+# resource writes and deletes; West Europe block), not created by Terraform and not ours to remove. P10 covers roles only.
+# Read through subscription 1's atScope() list (the owner holds no role at Tenant Root). Pin fields:
+# name|effect parameter|enforcementMode|identity|notScopes|createdByType|definition built-in or custom
+TRPIN='sys.blockwesteurope|-|Default|None|0|Application|builtin
+sys.mfa-delete|DenyAction|Default|None|0|Application|builtin
+sys.mfa-write|Deny|Default|None|0|Application|builtin'
+paj=$(az rest --method get --url "/subscriptions/$SUB/providers/Microsoft.Authorization/policyAssignments?api-version=2023-04-01&\$filter=atScope()" -o json 2>/dev/null)
+TRS="$MGP/$TID"; nall=$(jq '.value | length' <<<"$paj" 2>/dev/null)
+nalz=$(jq --arg s "$MGP/mg-alz" '[.value[] | select(((.properties.scope // "") | ascii_downcase) == ($s | ascii_downcase))] | length' <<<"$paj" 2>/dev/null)
+trp=$(jq -r --arg tr "$TRS" '.value[] | select(((.properties.scope // "") | ascii_downcase) == ($tr | ascii_downcase))
+  | [.name, (.properties.parameters.effect.value // "-"), (.properties.enforcementMode // "Default"), (.identity.type // "None"),
+     (.properties.notScopes // [] | length | tostring), (.systemData.createdByType // "?"),
+     (if (.properties.policyDefinitionId | test("^/providers/Microsoft.Authorization/policy(Set)?Definitions/"; "i")) then "builtin" else "custom" end)] | join("|")' <<<"$paj" 2>/dev/null | LC_ALL=C sort)
+TRPIN=$(LC_ALL=C sort <<<"$TRPIN")
+if [ -z "$nall" ] || [ "${nalz:-0}" -lt 5 ]; then open "P18 atScope() read returned ${nall:-nothing} assignments, ${nalz:-0} from mg-alz (positive control: >= 5): result not trustworthy"
+elif [ "$trp" = "$TRPIN" ]; then pass "P18 F-022: Tenant Root policy assignments = pin (3 Microsoft-managed, built-in, no identity, no notScopes; $nall assignments read, $nalz from mg-alz)"
+else fail "P18 F-022: Tenant Root policy assignments differ from the pin: diff=[$(diff <(echo "$TRPIN") <(echo "$trp") | grep '^[<>]' | paste -sd'|')]"; fi
+
+# P19 F-013 (WP5 DP4/DP5): NetworkWatcherRG and exactly one watcher, NetworkWatcher_eastus2, both eastus2 with the six
+# ADR-0002 tags (managed-by terraform); no flow logs or connection monitors (the billable features; DP7)
+TAGK='["cost-center","environment","managed-by","owner","repository","workload"]'
+rgj=$(az group show -n NetworkWatcherRG -o json 2>/dev/null)
+rgs=$(jq -r --argjson k "$TAGK" '"\(.location) tags=\(((.tags // {}) | keys) == $k) managed-by=\(.tags["managed-by"] // "-")"' <<<"$rgj" 2>/dev/null)
+nwj=$(az resource list --resource-type Microsoft.Network/networkWatchers -o json 2>/dev/null)
+nws=$(jq -r --argjson k "$TAGK" '[.[] | "\(.name)|\(.resourceGroup | ascii_downcase)|\(.location)|tags=\(((.tags // {}) | keys) == $k)|\(.tags["managed-by"] // "-")"] | sort | join(" ")' <<<"$nwj" 2>/dev/null)
+NWU="/subscriptions/$SUB/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_eastus2"
+nfl=$(az rest --method get --url "$NWU/flowLogs?api-version=2024-05-01" -o json 2>/dev/null | jq '.value | length' 2>/dev/null)
+ncm=$(az rest --method get --url "$NWU/connectionMonitors?api-version=2024-05-01" -o json 2>/dev/null | jq '.value | length' 2>/dev/null)
+[ "$rgs" = "eastus2 tags=true managed-by=terraform" ] && [ "$nws" = "NetworkWatcher_eastus2|networkwatcherrg|eastus2|tags=true|terraform" ] && [ "$nfl $ncm" = "0 0" ] \
+  && pass "P19 F-013: NetworkWatcherRG and the only watcher NetworkWatcher_eastus2 in eastus2, six tags, managed by Terraform; 0 flow logs, 0 connection monitors" \
+  || fail "P19 F-013: resource group=[${rgs:-missing}] watchers=[${nws:-none}] flow logs=${nfl:-?} connection monitors=${ncm:-?}"
 
 echo "----"
 [ $f -gt 0 ] && { echo "RESULT: FAIL ($f fail, $o open)"; exit 1; }

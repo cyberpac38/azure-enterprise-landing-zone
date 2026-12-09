@@ -51,3 +51,14 @@ The current ALZ library (`platform/alz@2026.04.2`) has 12 management groups; the
 Resulting hierarchy: 11 management groups, all with the `mg-` prefix. ALZ archetypes map to our IDs through the architecture definition in `lib/alz/`.
 
 The required tags are enforced by a custom policy in `lib/alz/` (ADR-0003 D5).
+
+## Amendment 2 (2026-12-09, WP5 DP4 A): Network Watcher naming exception
+
+| Resource | Name | Instead of |
+|---|---|---|
+| Resource group | `NetworkWatcherRG` | `rg-netwatcher-prod-eus2-001` |
+| Network Watcher | `NetworkWatcher_eastus2` | `nw-hub-prod-eus2-001` |
+
+**Why:** these are the names Azure itself uses when it enables Network Watcher automatically. Microsoft documentation, portal blades and support procedures assume them, and a reviewer recognises them at once. A CAF-style name would gain nothing: there is one watcher per region per subscription, so the name carries no information the region does not.
+
+**Still required:** the six tags (enforced by `Enforce-Required-Tags`), East US 2 only, created by Terraform in `stacks/30-connectivity` before any VNet (register F-013). Any other region's watcher follows the same pattern (`NetworkWatcher_<region>`) and needs its own decision.
