@@ -5,11 +5,11 @@ Loaded by `stacks/20-alz-core` after `platform/alz@2026.04.2` (ADR-0003 D1, D2).
 | File | Purpose |
 |---|---|
 | `architecture_definitions/lz.alz_architecture_definition.json` | The 11 management groups with `mg-` IDs (ADR-0002 Amendment 1); no `local` (ADR-0003 D3) |
-| `archetype_definitions/lz_*.alz_archetype_definition.json` | Upstream archetypes with only the included assignments (root, platform, landing_zones, corp, identity, connectivity). `management`, `security`, `online`, `sandbox` and `decommissioned` use the upstream archetypes unchanged |
+| `archetype_definitions/lz_*.alz_archetype_definition.json` | Upstream archetypes with only the included assignments (root, platform, landing_zones, corp, identity, connectivity), plus `management` with one added assignment (WP5). `security`, `online`, `sandbox` and `decommissioned` use the upstream archetypes unchanged |
 | `policy_set_definitions/Enforce-Allowed-Locs…`, `Enforce-Required-Tags…` | Custom initiatives built only from built-in definitions: allowed locations (eastus2, centralus) and the six ADR-0002 tags, each on resources and resource groups |
 | `policy_assignments/Enforce-Allowed-Locs…`, `Enforce-Required-Tags…` | Their assignments at `mg-alz`, effect Deny |
 | `policy_set_definitions/Enforce-EncryptTransit_20241211…` | **The only file that replaces an upstream file** (`library_overwrite_enabled = true`). Upstream set minus `MySQLEnableSSLDeployEffect` and `PostgreSQLEnableSSLDeployEffect`, whose identity needs Contributor. Rule R4, ADR-0003 follow-up 1 |
-| `expected-assignments.tsv` | The 15 assignments per management group; the WP4 validator compares Azure with it |
+| `expected-assignments.tsv` | The 16 assignments per management group; the WP4 validator compares Azure with it |
 | `policy-identity-allow-list.tsv` | The 5 roles policy identities may hold; the conditioned RBAC Administrator role (WP4 Step 3) allows only these |
 
 ## Assignment decisions (ADR-0003 D5)
@@ -24,6 +24,7 @@ Every upstream assignment not listed as included is excluded or deferred on purp
 | Include, identity (`mg-landingzones`) | Enforce-TLS-SSL-Q225 | TLS in transit. MySQL/PostgreSQL deploy members removed (R4); their SSL effects set to Deny, deploy effects Disabled |
 | Include (`mg-corp`) | Deny-Public-IP-On-NIC | No public IPs on NICs in corp |
 | Include (`mg-identity`) | Deny-MgmtPorts-Internet, Deny-Subnet-Without-Nsg | Same guardrails as landing zones for the identity platform group |
+| Add (`mg-management`) | Deny-Subnet-Without-Nsg | WP5 DP1 A (register F-020): the hub VNet is in subscription 1, which sits in `mg-management`, so every subnet there must have an NSG. The definition excludes GatewaySubnet, AzureFirewallSubnet, AzureFirewallManagementSubnet and RouteServerSubnet by default |
 | Include (`mg-sandbox`) | Enforce-ALZ-Sandbox | Blocks network-connecting resource types in sandbox, no identity |
 | Include, identity (`mg-decommissioned`) | Enforce-ALZ-Decomm | Blocks new resources and shuts down VMs in decommissioned subscriptions; saves cost |
 | Replace with Terraform | Deploy-AzActivity-Log | Built-in effects are DeployIfNotExists/Disabled only, so no audit-only assignment exists (WP4 DP8 B). The setting is in `10-management`; the WP3 validator (V2) is the control |

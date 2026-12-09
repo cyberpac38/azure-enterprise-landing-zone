@@ -14,3 +14,4 @@ mg-landingzones	Deny-Storage-http
 mg-landingzones	Deny-Subnet-Without-Nsg
 mg-landingzones	Enforce-TLS-SSL-Q225
 mg-sandbox	Enforce-ALZ-Sandbox
+mg-management	Deny-Subnet-Without-Nsg
