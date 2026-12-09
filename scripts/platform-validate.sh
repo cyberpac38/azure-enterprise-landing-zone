@@ -188,6 +188,7 @@ b=$(az consumption budget list -o json 2>/dev/null | jq -r '[.[] | select(.name=
 [ "$b" = true ] && pass "P12 budget LandingZone-Lab US\$25 with 4 notifications" || fail "P12 budget: '$b'"
 t=$(az resource list -g rg-mgmt-prod-eus2-001 --query "[].type" -o tsv | sort | paste -sd,)
 [ "$t" = Microsoft.OperationalInsights/workspaces ] && pass "P12 rg-mgmt-prod-eus2-001 holds only the workspace" || fail "P12 rg-mgmt-prod-eus2-001: $t"
+WF=.github/workflows/terraform-ci.yml  # was defined in the dropped WP4 V11 block (WP5 Step 1 defect)
 sh=$(grep -cE '^\s+shell: bash$' $WF)
 [ "$sh" = 3 ] && pass "P12d terraform-ci: static, plan and apply run under explicit bash (pipefail; WP4 fail-open fix)" || fail "P12d explicit 'shell: bash' count=$sh (want 3)"
 
@@ -282,7 +283,7 @@ else TQ=$(mktemp)
 WID=$(jq -r '.id // empty' <<<"$wsj" 2>/dev/null)
 rd=$(az role assignment list --scope "$WID" --include-inherited -o json 2>/dev/null | jq -r '[.[].principalId] | unique | .[]')
 nrd=$(grep -c . <<<"$rd" || true); other=$(grep -vxF -e "$ME" -e "$PLAN_P" -e "$APPLY_P" <<<"$rd" | grep -c . || true)
-have=$(for p in "$ME" "$PLAN_P" "$APPLY_P"; do grep -qxF "$p" <<<"$rd" && echo y || echo n; done | paste -sd'')
+have=$(for p in "$ME" "$PLAN_P" "$APPLY_P"; do grep -qxF "$p" <<<"$rd" && echo y || echo n; done | tr -d '\n')  # paste -sd'' is parsed as -sd with no argument (WP5 Step 1 defect)
 [ -n "$WID" ] && [ "$other" = 0 ] && [ "$have" = yyy ] && pass "P17c F-005 readers: exactly owner, plan identity, apply identity ($nrd principals with a role on the workspace)" \
   || fail "P17c F-005 readers: $nrd principals, $other outside the boundary, owner/plan/apply present=$have"
 
