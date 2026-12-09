@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Platform baseline controls P0-P19: the controls inherited from WP1-WP4 that must keep running in every later gate
+# Platform baseline controls P0-P21: the controls inherited from WP1-WP4 that must keep running in every later gate
 # (WP5 DP2 A). Carried from scripts/wp4-validate.sh, which stays unchanged as the WP4 record; check numbers keep the
 # WP4 numbers (V<n> -> P<n>) so the findings register can be traced. Dropped: WP4 V11 (historical WP4 run evidence)
 # and the WP4 V13 resource-type baseline (each work package checks its own resource baseline; F-023). Added: P17 (F-005),
-# P7b (F-020), P18 (F-022), P19 (F-013).
+# P7b (F-020), P18 (F-022), P19 (F-013), P20 (F-024), P21 (F-025, ADR-0005).
 # READ-ONLY: az (GET, preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -338,6 +338,24 @@ ncm=$(az rest --method get --url "$NWU/connectionMonitors?api-version=2024-05-01
 [ "$rgs" = "eastus2 tags=true managed-by=terraform" ] && [ "$nws" = "NetworkWatcher_eastus2|networkwatcherrg|eastus2|tags=true|terraform" ] && [ "$nfl $ncm" = "0 0" ] \
   && pass "P19 F-013: NetworkWatcherRG and the only watcher NetworkWatcher_eastus2 in eastus2, six tags, managed by Terraform; 0 flow logs, 0 connection monitors" \
   || fail "P19 F-013: resource group=[${rgs:-missing}] watchers=[${nws:-none}] flow logs=${nfl:-?} connection monitors=${ncm:-?}"
+
+# P20 F-024 detection: every stack with code has its state blob (the prevention is the same script, run before a new
+# stack's first PR; CI names the cause if it is skipped)
+if [ -f scripts/state-preflight.sh ]; then spl=$(bash scripts/state-preflight.sh 2>&1); spr=$?
+  [ $spr = 0 ] && pass "P20 F-024: ${spl#PASS  }" || fail "P20 F-024: ${spl#FAIL  }"
+else fail "P20 scripts/state-preflight.sh missing"; fi
+
+# P21 ADR-0005 hub, and the F-025 boundary (no flow logs until WP6, so the hub stays empty): vnet-hub-prod-eus2-001 is
+# 10.100.0.0/22 with exactly one subnet, snet-shared-prod-eus2-001 10.100.0.0/26, carrying nsg-shared-prod-eus2-001,
+# no default outbound access, 0 IP configurations; 0 peerings; no DDoS plan; the NSG has 0 custom rules; no public IP
+# address exists in the subscription
+hj=$(az network vnet show -g rg-connectivity-prod-eus2-001 -n vnet-hub-prod-eus2-001 -o json 2>/dev/null)
+hs=$(jq -r '"\(.addressSpace.addressPrefixes | join(",")) subnets=[\([.subnets[] | "\(.name):\(.addressPrefix // (.addressPrefixes // [] | join(","))):\(.networkSecurityGroup.id // "none" | split("/") | last):outbound=\(if .defaultOutboundAccess == null then "unset" else .defaultOutboundAccess end):ipconf=\(.ipConfigurations // [] | length)"] | join(" "))] peerings=\(.virtualNetworkPeerings // [] | length) ddos=\(.enableDdosProtection // false)"' <<<"$hj" 2>/dev/null)
+nr=$(az network nsg show -g rg-connectivity-prod-eus2-001 -n nsg-shared-prod-eus2-001 -o json 2>/dev/null | jq '.securityRules | length' 2>/dev/null)
+npip=$(az resource list --resource-type Microsoft.Network/publicIPAddresses --query "length(@)" -o tsv 2>/dev/null)
+[ "$hs" = "10.100.0.0/22 subnets=[snet-shared-prod-eus2-001:10.100.0.0/26:nsg-shared-prod-eus2-001:outbound=false:ipconf=0] peerings=0 ddos=false" ] && [ "$nr $npip" = "0 0" ] \
+  && pass "P21 hub = ADR-0005: 10.100.0.0/22, one subnet 10.100.0.0/26 with its NSG, no default outbound, 0 IP configurations, 0 peerings, no DDoS plan; 0 custom NSG rules; 0 public IPs (F-025 boundary)" \
+  || fail "P21 hub: [${hs:-not readable}] custom NSG rules=${nr:-?} public IPs=${npip:-?}"
 
 echo "----"
 [ $f -gt 0 ] && { echo "RESULT: FAIL ($f fail, $o open)"; exit 1; }
