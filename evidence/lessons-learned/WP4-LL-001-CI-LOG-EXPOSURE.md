@@ -7,7 +7,7 @@
 | **Owner** | Repository owner |
 | **Severity** | Low for identifiers (not credentials); moderate for personal contact data |
 | **Decision record** | [ADR-0004](../../docs/adr/0004-ci-logs-are-public-artifacts.md) |
-| **Status** | Corrective actions in progress; closes with the WP4 gate (see Final disposition) |
+| **Status** | Closed 2026-12-08 at the WP4 gate (`phase-gate.sh wp4` exit 0, main@9f46ced, 37/37). Controls carried into `scripts/platform-validate.sh` from WP5 (see Final disposition) |
 
 ## Summary
 
@@ -54,7 +54,7 @@ The contact email is also the repository owner's public commit-author address, s
 | C3 | Logs of run 47916877356 deleted (owner approval 2026-12-08) | Done, Step 6d |
 | C4 | Defender security contact set by a recorded owner action (`az rest`, values typed at a hidden prompt), outside CI (DP7 A) | Done, Step 6c |
 | C5 | Five identifiers moved to GitHub secrets; masking steps removed; `oidc-smoke` uses secrets (ADR-0004) | Done, PR #23 (be1c292); PR, smoke and push run logs scanned clean |
-| C6 | Logs of earlier runs that contain identifiers, emails or phone numbers deleted (scan, owner confirmation, verified) | Step 7 (`PURGE_DONE_AT` in `docs/validation/wp4/runs.env`; validator V15f) |
+| C6 | Logs of earlier runs that contain identifiers, emails or phone numbers deleted (scan, owner confirmation, verified) | Done, Step 7: 34 runs (`PURGE_DONE_AT` in `docs/validation/wp4/runs.env`; validator V15f) |
 
 ## Preventive controls
 
@@ -64,4 +64,4 @@ The contact email is also the repository owner's public commit-author address, s
 
 ## Final disposition
 
-Open until the WP4 gate. It closes when C1-C6 are done and `scripts/wp4-validate.sh` passes on `main`, in particular V15a-V15f (exposure controls and the scanner's positive control) and V16 (findings register). The findings it produced are tracked as controls, not prose, in [`evidence/findings-register.tsv`](../findings-register.tsv): F-001 (identifier exposure, closed by secrets), F-002 (personal data in CI, closed by ADR-0004 and V15), F-003 (past exposure of non-rotatable identifiers: accepted residual risk with boundary, owner, quarterly review, detection V15d and expansion control V15b/V15c/V15f), F-004 (log purge) and F-005 (the contact write's private activity-log copy, expiring 2027-01-08).
+Closed on 2026-12-08: C1-C6 were done and `scripts/wp4-validate.sh` passed on `main@9f46ced` (37/37), in particular V15a-V15f (exposure controls and the scanner's positive control) and V16 (findings register); `phase-gate.sh wp4` returned exit 0. From WP5 the same controls run as P15a-P15f and P16 in `scripts/platform-validate.sh`, which every later gate runs, and the register check also runs on every pull request and daily (F-019). The findings it produced are tracked as controls, not prose, in [`evidence/findings-register.tsv`](../findings-register.tsv): F-001 (identifier exposure, closed by secrets), F-002 (personal data in CI, closed by ADR-0004 and V15), F-003 (past exposure of non-rotatable identifiers: accepted residual risk with boundary, owner, quarterly review, detection V15d and expansion control V15b/V15c/V15f), F-004 (log purge) and F-005 (the contact write's activity-log copy; re-dated in WP5 Step 0 to expire 2027-03-12, because the AzureActivity table keeps 90 days, not the workspace's 30).
