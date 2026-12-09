@@ -149,7 +149,18 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
       - name: init
-        run: terraform init -input=false -no-color 2>&1 | bash "$GITHUB_WORKSPACE/scripts/ci-mask.sh"
+        # F-024: the plan identity cannot create a missing state blob (read-only by design). Name the cause and the fix.
+        run: |
+          set +e
+          terraform init -input=false -no-color > init.log 2>&1
+          rc=$?
+          set -e
+          bash "$GITHUB_WORKSPACE/scripts/ci-mask.sh" < init.log
+          if [ "$rc" -ne 0 ] && grep -q 'The specified blob does not exist' init.log; then
+            echo "::error::F-024: ${STACK} has no state yet. The plan identity is read-only on state by design. The owner initialises it once (bash scripts/state-preflight.sh ${STACK}; cd stacks/${STACK} && terraform init), then re-runs this job."
+          fi
+          rm -f init.log
+          exit "$rc"
       - name: plan (read-only, no state lock)
         run: |
           set +e
