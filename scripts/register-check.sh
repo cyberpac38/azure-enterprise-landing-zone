@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Findings register check (Findings Must Become Controls). No Azure, no GitHub API, no secrets: safe in public CI.
+# Carried unchanged in substance from WP4 V16; runs on every PR and push (terraform-ci selftest, required through
+# ci-result), daily (register-daily.yml) and in every gate (platform-validate.sh P16). WP5 G1/G6, register F-019.
+# Usage (repository root): bash scripts/register-check.sh [register.tsv]   Env REGISTER_TODAY=YYYY-MM-DD (tests only).
+# Exit 0 PASS, 1 FAIL. Prints finding IDs and problems only.
+set -uo pipefail
+REG=${1:-evidence/findings-register.tsv}; TODAY=${REGISTER_TODAY:-$(date -u +%F)}
+# A reference resolves when it points at something that exists now:
+#   validator:<name>:<check>  -> scripts/<name>-validate.sh has a "# <check> " header or a "<check> " result label
+#   adr:<nnnn>                -> docs/adr/<nnnn>-*.md
+#   test:<path>               -> file exists
+#   file:<path>#<text>        -> file exists and contains <text>
+resolve(){ local ref k v ok=0; IFS=';' read -ra refs <<<"$1"; [ ${#refs[@]} -gt 0 ] || return 1
+  for ref in "${refs[@]}"; do ref=$(sed 's/^ *//; s/ *$//' <<<"$ref"); k=${ref%%:*}; v=${ref#*:}
+    case "$k" in
+      validator) grep -qE "^# ${v##*:} |\"${v##*:} " "scripts/${v%%:*}-validate.sh" 2>/dev/null || return 1;;
+      adr) compgen -G "docs/adr/${v}-*.md" > /dev/null || return 1;;
+      test) [ -f "$v" ] || return 1;;
+      file) [ -f "${v%%#*}" ] && grep -qF -- "${v#*#}" "${v%%#*}" || return 1;;
+      *) return 1;; esac; ok=1; done; [ $ok = 1 ]; }
+[ -f "$REG" ] || { echo "FAIL  register: $REG missing"; exit 1; }
+H=$(head -1 "$REG"); WANTH=$'id\ttitle\tsource\ttype\tstatus\tcontrol_type\tcontrol_ref\tprevention_control\tdetection_method\towner\treview_date\texpiry_date\tclosure_criteria\taccepted\tnot_accepted\tboundary\texpansion_control'
+[ "$H" = "$WANTH" ] || { echo "FAIL  register: header differs from the 17 required columns"; exit 1; }
+nrow=0; probs=""; ids=""
+while IFS=$'\037' read -r id title src typ st ct cref prev det own rev exp clo acc nacc bnd expc extra; do
+  nrow=$((nrow+1)); p=""
+  [ -z "${extra:-}" ] || p="$p extra-columns"
+  for fld in id title src typ st ct prev det own clo; do [ -n "${!fld}" ] || p="$p missing:$fld"; done
+  [[ "$id" =~ ^F-[0-9]{3}$ ]] || p="$p id=$id"
+  grep -qxF "$id" <<<"$ids" && p="$p duplicate-id"; ids=$(printf '%s\n%s' "$ids" "$id")
+  [[ "$st" =~ ^(closed|accepted|planned)$ ]] || p="$p status=$st"
+  [[ "$ct" =~ ^[1-9](,[1-9])*$ ]] || p="$p control_type=$ct"
+  resolve "$prev" || p="$p prevention_control-unresolved"
+  [ -z "$cref" ] || resolve "$cref" || p="$p control_ref-unresolved"
+  [ "$prev" != "$det" ] || p="$p prevention=detection"
+  if [ "$st" != closed ]; then [[ "$rev" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$rev" < "$TODAY" ]] || p="$p review_date=$rev(lapsed-or-missing)"; fi
+  [ -z "$exp" ] || { [[ "$exp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$exp" < "$TODAY" ]]; } || p="$p expired=$exp"
+  if [ "$st" = accepted ]; then for fld in acc nacc bnd expc; do [ -n "${!fld}" ] || p="$p missing:$fld"; done
+    resolve "$expc" || p="$p expansion_control-unresolved"; fi
+  [ -z "$p" ] || probs="$probs $id:$p;"
+done < <(tail -n +2 "$REG" | tr '\t' '\037')  # \037: a non-whitespace separator, so empty fields do not collapse
+if [ -z "$probs" ] && [ "$nrow" -gt 0 ]; then
+  echo "PASS  register: $nrow findings ($(cut -f5 "$REG" | tail -n +2 | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')); every prevention control resolves; accepted risks bounded; no lapsed review or expiry (today $TODAY)"
+  exit 0
+fi
+echo "FAIL  register ($nrow rows, today $TODAY):$probs"; exit 1

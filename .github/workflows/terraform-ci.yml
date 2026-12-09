@@ -58,6 +58,10 @@ jobs:
           persist-credentials: false
       - name: Plan summary and compare self-test
         run: bash scripts/tests/plan-tools.test.sh
+      - name: Findings register check (WP5 F-019; fails on a lapsed review or expiry)
+        run: bash scripts/register-check.sh
+      - name: Findings register check self-test
+        run: bash scripts/tests/register-check.test.sh
 
   static:
     name: static (${{ matrix.stack }})
