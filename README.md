@@ -41,4 +41,4 @@ Azure Landing Zone architecture (Microsoft ALZ) with a tailored policy set, impl
 | 2. Azure subscription validation | Closed |
 | 3. Repository initialisation | Closed |
 | 4. Architecture design | Closed: [ADR-0003](docs/adr/0003-landing-zone-architecture.md) |
-| 5. Implementation (WP0–WP7) | WP0-WP4 closed (phase gates PASS, [gate record](docs/validation/gate-record.tsv)); WP5 in progress |
+| 5. Implementation (WP0–WP7) | WP0-WP5 closed (phase gates PASS, [gate record](docs/validation/gate-record.tsv)); WP6-WP7 not started |
