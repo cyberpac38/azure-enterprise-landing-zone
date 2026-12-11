@@ -5,7 +5,7 @@ Derived from [ADR-0003](../adr/0003-landing-zone-architecture.md). Rules for eve
 - **One package at a time.** A package closes only on `phase-gate.sh` PASS, with raw output reviewed.
 - **Before any command:** change control covering files created, modified and deleted, Azure resources affected, expected `git status`, and rollback.
 - **Before any Azure resource:** a cost line.
-- **Every package that creates resources** ends with a destroy-and-rebuild rehearsal before the next package builds on it.
+- **Every package that creates resources** ends with a destroy-and-rebuild rehearsal before the next package builds on it. Recorded in `docs/validation/rehearsals.tsv` and checked by `scripts/rehearsal-check.sh` in CI and as platform-validate P24; a work-package gate refuses a `planned` row (WP6 Step 2, register F-029).
 - **One PR per package,** squash-merged into `main`.
 
 | WP | Name | Depends on | Creates in Azure | Expected cost/month |

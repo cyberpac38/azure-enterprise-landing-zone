@@ -41,3 +41,18 @@ WP6 delivers subscription 2 in `mg-online`, a spoke network peered to the hub, o
 | P14 GUID hygiene now covers `docs/validation/wp6/` | P14 |
 
 Planned rows point at the [plan](plan.md) step that will close them, so they resolve today. A planned row is not a control: its review date makes the register check fail if the step slips.
+
+## Step 2: stack 30 destroy-and-rebuild rehearsal (DP1 A, F-029)
+
+Plan correction (owner decision 2026-12-11): the plan said "CI rebuild via `workflow_dispatch`", but `terraform-ci` applies only on a push to `main`, taking the reviewed plan from the merged PR. The rebuild therefore went through a reviewed PR. No manual apply path was added to CI (owner: not for a rehearsal). Script: `scripts/steps/wp6-step2.sh`.
+
+| Mode | When (UTC) | Evidence |
+|---|---|---|
+| `preflight` | 2026-12-11 15:32 | state = 5 addresses in the signed-in subscription; local plan "No changes"; both resource groups hold only Terraform's 3 resources; 0 locks, 0 peerings, 0 NICs; platform-validate PASS (41) |
+| `destroy` | 15:49:38-15:51:05 | saved `plan -destroy` = exactly the 5 deletes, applied; both resource groups gone; 0 watchers, 0 VNets; state empty, state blob kept (F-024); a second run refused by the one-shot guard |
+| `pr` | 17:18 | PR #32 (head `cd356db`), run 48818982842: only `plan (30-connectivity)`, 5 to add; the uploaded plan summary = the 5 deleted addresses as creates. **Negative control:** platform-validate on the branch failed exactly P19 and P21 (39 PASS) while the hub was absent |
+| `merge` | 18:32 | `main@8a236b5`, push run 48835292325: "Plan on main matches the reviewed PR plan (5 change(s))", "5 added"; local re-plan "No changes"; every resource created after the destroy; watcher 17:23:33Z before the VNet 17:23:37Z, exactly one watcher (F-013 holds under a rebuild); hub `resourceGuid` changed; platform-validate PASS (41), wp5-validate PASS (49, W1 types unchanged) |
+
+Defect (mine): the first package's local `terraform init` added hashes to the committed `.terraform.lock.hcl`, and the destroy precondition stopped on the dirty tree. Nothing was deleted. Version 2 runs `init -lockfile=readonly`; the owner restored the file after checking that only hash lines had been added.
+
+Control (owner decision 2026-12-11, F-029): the rehearsal rule is now checked, not only written down. [`../rehearsals.tsv`](../rehearsals.tsv) records every stack CI applies (10 rehearsed in WP3; 20 by the WP4 DP10 A substitute, a reviewed `plan -destroy`; 30 here). `scripts/rehearsal-check.sh` fails when a CI-applied stack has no row or a row's evidence does not resolve; it runs in CI selftest (with a self-test of 2 pass and 11 failure cases) and as platform-validate P24. Stack 40 must add a `planned` row in its first PR (Step 6) or CI fails; the WP6 gate runs the check with `REHEARSAL_NO_PLANNED=1`, so Step 9 must turn it into `rehearsed`. Limit: the check proves a record with resolvable evidence exists, not that the rehearsal was done well; the owner's review of the step output covers that.

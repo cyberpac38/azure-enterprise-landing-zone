@@ -5,6 +5,7 @@
 # and the WP4 V13 resource-type baseline (each work package checks its own resource baseline; F-023). Added: P17 (F-005),
 # P7b (F-020), P18 (F-022), P19 (F-013), P20 (F-024), P21 (F-025, ADR-0005),
 # P22 (F-028). WP6 Step 1 added P16b (F-034, F-039: register-daily liveness) and P23 (F-040: wp5 W3 snapshot).
+# WP6 Step 2 added P24 (F-029: a rehearsal record for every CI-applied stack).
 # READ-ONLY: az (GET, preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -393,6 +394,13 @@ else w3w=$( . docs/validation/wp5/runs.env; printf '%s\n' "$S2_PUSH_RUN" "$S3_PU
   elif [ $w3r != 0 ]; then pass "P23 F-040: snapshot holds the 3 W3 runs ($w3n job steps); GitHub did not return live data, so the snapshot is the record"
   elif [ "$w3l" = "$(cat "$SN")" ]; then pass "P23 F-040: live job and step data of the 3 W3 runs = snapshot ($w3n job steps)"
   else fail "P23 F-040: live data differs from the snapshot ($(diff <(cat "$SN") <(echo "$w3l") | grep -c '^[<>]') lines)"; fi; fi
+
+# P24 F-029 (WP6 Step 2, owner decision 2026-12-11): every stack CI applies has a destroy-and-rebuild rehearsal record
+# (rehearsed, or an owner-decided substitute, or planned while its package is open) whose evidence resolves. The same
+# script runs in CI selftest on every PR; work-package gates run it again with REHEARSAL_NO_PLANNED=1.
+if [ -f scripts/rehearsal-check.sh ]; then rhl=$(bash scripts/rehearsal-check.sh 2>&1); rhr=$?
+  [ $rhr = 0 ] && pass "P24 F-029 ${rhl#PASS  }" || fail "P24 F-029 ${rhl#FAIL  }"
+else fail "P24 F-029 scripts/rehearsal-check.sh missing"; fi
 
 echo "----"
 [ $f -gt 0 ] && { echo "RESULT: FAIL ($f fail, $o open)"; exit 1; }
