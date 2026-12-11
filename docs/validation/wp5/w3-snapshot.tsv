@@ -1,0 +1,202 @@
+run	job	step	conclusion
+48329367325	apply (10-management)	Apply the compared plan	skipped
+48329367325	apply (10-management)	Complete job	success
+48329367325	apply (10-management)	Fetch the plan summary reviewed on the merged PR	success
+48329367325	apply (10-management)	Plan on main and compare with the reviewed plan	success
+48329367325	apply (10-management)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	apply (10-management)	Remove plan file	success
+48329367325	apply (10-management)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	apply (10-management)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48329367325	apply (10-management)	Set up job	success
+48329367325	apply (10-management)	init	success
+48329367325	apply (20-alz-core)	Apply the compared plan	success
+48329367325	apply (20-alz-core)	Complete job	success
+48329367325	apply (20-alz-core)	Fetch the plan summary reviewed on the merged PR	success
+48329367325	apply (20-alz-core)	Plan on main and compare with the reviewed plan	success
+48329367325	apply (20-alz-core)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	apply (20-alz-core)	Remove plan file	success
+48329367325	apply (20-alz-core)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	apply (20-alz-core)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48329367325	apply (20-alz-core)	Set up job	success
+48329367325	apply (20-alz-core)	init	success
+48329367325	changes	Complete job	success
+48329367325	changes	Detect changed stacks	success
+48329367325	changes	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	changes	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	changes	Set up job	success
+48329367325	ci-result	Complete job	success
+48329367325	ci-result	Every needed job passed (skipped only where the design skips it)	success
+48329367325	ci-result	Set up job	success
+48329367325	selftest	Complete job	success
+48329367325	selftest	Findings register check (WP5 F-019; fails on a lapsed review or expiry)	success
+48329367325	selftest	Findings register check self-test	success
+48329367325	selftest	Plan summary and compare self-test	success
+48329367325	selftest	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	selftest	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	selftest	Set up job	success
+48329367325	static (00-bootstrap)	Complete job	success
+48329367325	static (00-bootstrap)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	static (00-bootstrap)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	static (00-bootstrap)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48329367325	static (00-bootstrap)	Run terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6	success
+48329367325	static (00-bootstrap)	Set up job	success
+48329367325	static (00-bootstrap)	checkov	success
+48329367325	static (00-bootstrap)	fmt	success
+48329367325	static (00-bootstrap)	init (no backend)	success
+48329367325	static (00-bootstrap)	test	success
+48329367325	static (00-bootstrap)	tflint	success
+48329367325	static (00-bootstrap)	validate	success
+48329367325	static (10-management)	Complete job	success
+48329367325	static (10-management)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	static (10-management)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	static (10-management)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48329367325	static (10-management)	Run terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6	success
+48329367325	static (10-management)	Set up job	success
+48329367325	static (10-management)	checkov	success
+48329367325	static (10-management)	fmt	success
+48329367325	static (10-management)	init (no backend)	success
+48329367325	static (10-management)	test	success
+48329367325	static (10-management)	tflint	success
+48329367325	static (10-management)	validate	success
+48329367325	static (20-alz-core)	Complete job	success
+48329367325	static (20-alz-core)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	static (20-alz-core)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48329367325	static (20-alz-core)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48329367325	static (20-alz-core)	Run terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6	success
+48329367325	static (20-alz-core)	Set up job	success
+48329367325	static (20-alz-core)	checkov	success
+48329367325	static (20-alz-core)	fmt	success
+48329367325	static (20-alz-core)	init (no backend)	success
+48329367325	static (20-alz-core)	test	success
+48329367325	static (20-alz-core)	tflint	success
+48329367325	static (20-alz-core)	validate	success
+48378733039	apply (30-connectivity)	Apply the compared plan	success
+48378733039	apply (30-connectivity)	Complete job	success
+48378733039	apply (30-connectivity)	Fetch the plan summary reviewed on the merged PR	success
+48378733039	apply (30-connectivity)	Plan on main and compare with the reviewed plan	success
+48378733039	apply (30-connectivity)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48378733039	apply (30-connectivity)	Remove plan file	success
+48378733039	apply (30-connectivity)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48378733039	apply (30-connectivity)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48378733039	apply (30-connectivity)	Set up job	success
+48378733039	apply (30-connectivity)	init	success
+48378733039	changes	Complete job	success
+48378733039	changes	Detect changed stacks	success
+48378733039	changes	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48378733039	changes	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48378733039	changes	Set up job	success
+48378733039	ci-result	Complete job	success
+48378733039	ci-result	Every needed job passed (skipped only where the design skips it)	success
+48378733039	ci-result	Set up job	success
+48378733039	selftest	Complete job	success
+48378733039	selftest	Findings register check (WP5 F-019; fails on a lapsed review or expiry)	success
+48378733039	selftest	Findings register check self-test	success
+48378733039	selftest	Plan summary and compare self-test	success
+48378733039	selftest	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48378733039	selftest	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48378733039	selftest	Set up job	success
+48378733039	static (30-connectivity)	Complete job	success
+48378733039	static (30-connectivity)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48378733039	static (30-connectivity)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48378733039	static (30-connectivity)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48378733039	static (30-connectivity)	Run terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6	success
+48378733039	static (30-connectivity)	Set up job	success
+48378733039	static (30-connectivity)	checkov	success
+48378733039	static (30-connectivity)	fmt	success
+48378733039	static (30-connectivity)	init (no backend)	success
+48378733039	static (30-connectivity)	test	success
+48378733039	static (30-connectivity)	tflint	success
+48378733039	static (30-connectivity)	validate	success
+48387895158	apply (10-management)	Apply the compared plan	skipped
+48387895158	apply (10-management)	Complete job	success
+48387895158	apply (10-management)	Fetch the plan summary reviewed on the merged PR	success
+48387895158	apply (10-management)	Plan on main and compare with the reviewed plan	success
+48387895158	apply (10-management)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	apply (10-management)	Remove plan file	success
+48387895158	apply (10-management)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	apply (10-management)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48387895158	apply (10-management)	Set up job	success
+48387895158	apply (10-management)	init	success
+48387895158	apply (20-alz-core)	Apply the compared plan	skipped
+48387895158	apply (20-alz-core)	Complete job	success
+48387895158	apply (20-alz-core)	Fetch the plan summary reviewed on the merged PR	success
+48387895158	apply (20-alz-core)	Plan on main and compare with the reviewed plan	success
+48387895158	apply (20-alz-core)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	apply (20-alz-core)	Remove plan file	success
+48387895158	apply (20-alz-core)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	apply (20-alz-core)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48387895158	apply (20-alz-core)	Set up job	success
+48387895158	apply (20-alz-core)	init	success
+48387895158	apply (30-connectivity)	Apply the compared plan	success
+48387895158	apply (30-connectivity)	Complete job	success
+48387895158	apply (30-connectivity)	Fetch the plan summary reviewed on the merged PR	success
+48387895158	apply (30-connectivity)	Plan on main and compare with the reviewed plan	success
+48387895158	apply (30-connectivity)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	apply (30-connectivity)	Remove plan file	success
+48387895158	apply (30-connectivity)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	apply (30-connectivity)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48387895158	apply (30-connectivity)	Set up job	success
+48387895158	apply (30-connectivity)	init	success
+48387895158	changes	Complete job	success
+48387895158	changes	Detect changed stacks	success
+48387895158	changes	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	changes	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	changes	Set up job	success
+48387895158	ci-result	Complete job	success
+48387895158	ci-result	Every needed job passed (skipped only where the design skips it)	success
+48387895158	ci-result	Set up job	success
+48387895158	selftest	Complete job	success
+48387895158	selftest	Findings register check (WP5 F-019; fails on a lapsed review or expiry)	success
+48387895158	selftest	Findings register check self-test	success
+48387895158	selftest	Plan summary and compare self-test	success
+48387895158	selftest	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	selftest	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	selftest	Set up job	success
+48387895158	static (00-bootstrap)	Complete job	success
+48387895158	static (00-bootstrap)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	static (00-bootstrap)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	static (00-bootstrap)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48387895158	static (00-bootstrap)	Run terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6	success
+48387895158	static (00-bootstrap)	Set up job	success
+48387895158	static (00-bootstrap)	checkov	success
+48387895158	static (00-bootstrap)	fmt	success
+48387895158	static (00-bootstrap)	init (no backend)	success
+48387895158	static (00-bootstrap)	test	success
+48387895158	static (00-bootstrap)	tflint	success
+48387895158	static (00-bootstrap)	validate	success
+48387895158	static (10-management)	Complete job	success
+48387895158	static (10-management)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	static (10-management)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	static (10-management)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48387895158	static (10-management)	Run terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6	success
+48387895158	static (10-management)	Set up job	success
+48387895158	static (10-management)	checkov	success
+48387895158	static (10-management)	fmt	success
+48387895158	static (10-management)	init (no backend)	success
+48387895158	static (10-management)	test	success
+48387895158	static (10-management)	tflint	success
+48387895158	static (10-management)	validate	success
+48387895158	static (20-alz-core)	Complete job	success
+48387895158	static (20-alz-core)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	static (20-alz-core)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	static (20-alz-core)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48387895158	static (20-alz-core)	Run terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6	success
+48387895158	static (20-alz-core)	Set up job	success
+48387895158	static (20-alz-core)	checkov	success
+48387895158	static (20-alz-core)	fmt	success
+48387895158	static (20-alz-core)	init (no backend)	success
+48387895158	static (20-alz-core)	test	success
+48387895158	static (20-alz-core)	tflint	success
+48387895158	static (20-alz-core)	validate	success
+48387895158	static (30-connectivity)	Complete job	success
+48387895158	static (30-connectivity)	Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	static (30-connectivity)	Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262	success
+48387895158	static (30-connectivity)	Run hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd	success
+48387895158	static (30-connectivity)	Run terraform-linters/setup-tflint@90f302c255ef959cbfb4bd10581afecdb7ece3e6	success
+48387895158	static (30-connectivity)	Set up job	success
+48387895158	static (30-connectivity)	checkov	success
+48387895158	static (30-connectivity)	fmt	success
+48387895158	static (30-connectivity)	init (no backend)	success
+48387895158	static (30-connectivity)	test	success
+48387895158	static (30-connectivity)	tflint	success
+48387895158	static (30-connectivity)	validate	success

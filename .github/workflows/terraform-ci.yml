@@ -62,6 +62,8 @@ jobs:
         run: bash scripts/register-check.sh
       - name: Findings register check self-test
         run: bash scripts/tests/register-check.test.sh
+      - name: Step-script lint and self-test (WP6 DP12, F-035)
+        run: bash scripts/step-lint.sh && bash scripts/tests/step-lint.test.sh
 
   static:
     name: static (${{ matrix.stack }})

@@ -18,4 +18,10 @@ chk "unresolvable expansion fails"   fail "$(mut 'NR>1 && $5=="accepted" && !d {
 chk "missing prevention fails"       fail "$(mut 'NR==2 {$8=""} 1' miss.tsv)" "missing:prev"
 chk "duplicate id fails"             fail "$(mut '1; NR==2' dup.tsv)" "duplicate-id"
 chk "bad status fails"               fail "$(mut 'NR==2 {$5="noted"} 1' st.tsv)" "status=noted"
-[ $bad = 0 ] && echo "PASS  register-check self-test: 1 pass case, 9 failure cases caught" || { echo "FAIL  register-check self-test"; exit 1; }
+# WP6 DP10 A lead time (fixed dates, so the test does not depend on the day it runs)
+lt(){ local out rc; out=$(REGISTER_TODAY=2026-12-11 REGISTER_LEADTIME_DAYS=21 bash scripts/register-check.sh "$2" 2>&1); rc=$?
+  if [ "$3" = pass ]; then [ $rc = 0 ] && echo "ok    $1" || { echo "FAIL  $1: $out"; bad=1; }
+  else [ $rc = 1 ] && grep -qF -- "$4" <<<"$out" && echo "ok    $1 (caught: $4)" || { echo "FAIL  $1: rc=$rc out=$out"; bad=1; }; fi; }
+lt "lead time: register passes on 2026-12-11" "$REG" pass
+lt "lead time: accepted review in 9 days fails" "$(mut 'NR>1 && $5=="accepted" && !d {$11="2026-12-20"; d=1} 1' lead.tsv)" fail "due:2026-12-20(within-21d)"
+[ $bad = 0 ] && echo "PASS  register-check self-test: 2 pass cases, 10 failure cases caught" || { echo "FAIL  register-check self-test"; exit 1; }
