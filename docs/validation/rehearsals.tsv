@@ -1,0 +1,4 @@
+stack	wp	kind	date	evidence	note
+10-management	WP3	rehearsed	2026-12-04	file:docs/validation/wp3/README.md#Rebuild through CI with `prevent_destroy`	Owner destroy (WP3 Steps 4a-4d), CI rebuild 4e; new workspace created after the destroy
+20-alz-core	WP4	substitute	2026-12-07	file:docs/validation/wp4/README.md#Rollback proof by `plan -destroy`, reviewed	Owner decision WP4 DP10 A: reviewed plan -destroy (236 deletes) instead of a live destroy; the stack has never been rebuilt from empty
+30-connectivity	WP6	rehearsed	2026-12-11	file:docs/validation/wp6/README.md#Step 2: stack 30 destroy-and-rebuild rehearsal	Owner destroy from a saved plan (5 deletes), CI rebuild through PR #32 (compared apply, 5 added); register F-029
