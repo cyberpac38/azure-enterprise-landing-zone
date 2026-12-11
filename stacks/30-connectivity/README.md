@@ -1,6 +1,6 @@
 # 30-connectivity
 
-**Status:** WP5 in progress. Step 3: Network Watcher (applied 2026-12-09). Step 4: hub VNet.
+**Status:** built in WP5 (closed 2026-12-09). WP6 Step 2 rehearses a destroy and a CI rebuild before WP6 builds on the hub (register F-029).
 
 ## Purpose
 
@@ -34,4 +34,17 @@ Watcher name and resource group, location, hub VNet name, resource group and ID.
 
 ## Deploy / destroy
 
-Through CI only: PR plan, merge, `production` approval. Destroy only after every VNet in East US 2 is gone. See the work package and `docs/runbooks/` (written in WP7).
+Deploy through CI only: PR plan, merge, `production` approval, and the apply job re-plans on main and applies only if that plan matches the one reviewed on the PR. CI has no destroy path and no manual apply path.
+
+Destroy is an owner action, local, from a saved plan, and only when no VNet in East US 2 depends on the watcher and the hub has no peerings. After WP6 Step 7b the hub has a peering: destroy the spoke side first.
+
+### Destroy-and-rebuild rehearsal (WP6 Step 2, `scripts/steps/wp6-step2.sh`)
+
+| Mode | Who | What must hold |
+|---|---|---|
+| `preflight` | owner, read-only | state = the 5 addresses; both resource groups hold only those resources; no locks or peerings; local plan "No changes"; `platform-validate.sh` PASS |
+| `destroy` | owner, local | saved `plan -destroy` = exactly 5 deletes, then applied; both resource groups and the watcher gone; state empty, state blob kept (F-024) |
+| `pr` | owner opens, CI plans | only this stack plans; the reviewed plan = exactly 5 creates; `platform-validate.sh` fails exactly P19 and P21 while the hub is absent |
+| `merge` | owner approves `production` | compared apply creates 5; re-plan "No changes"; every resource newer than the destroy; watcher created before the VNet (F-013); `platform-validate.sh` and `wp5-validate.sh` PASS |
+
+The rebuild PR changes this README, so it is the stack's own change that the plan reviews: CI selects stacks from the files a PR touches.
