@@ -4,7 +4,7 @@
 # WP4 numbers (V<n> -> P<n>) so the findings register can be traced. Dropped: WP4 V11 (historical WP4 run evidence)
 # and the WP4 V13 resource-type baseline (each work package checks its own resource baseline; F-023). Added: P17 (F-005),
 # P7b (F-020), P18 (F-022), P19 (F-013), P20 (F-024), P21 (F-025, ADR-0005),
-# P22 (F-028).
+# P22 (F-028). WP6 Step 1 added P16b (F-034, F-039: register-daily liveness) and P23 (F-040: wp5 W3 snapshot).
 # READ-ONLY: az (GET, preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -227,8 +227,8 @@ p3=$(grep -cE 'ref *= *"2026\.04\.2"' $S20/versions.tf); p4=$(grep -c 'hashicorp
 [ "$p1 $p2 $p3 $p4" = "1 1 1 0" ] && pass "P14 pins: avm-ptn-alz commit of v0.23.0, Azure/alz = 0.22.1, library platform/alz@2026.04.2; no azurerm in 20-alz-core" \
   || fail "P14 pins: module=$p1 alz=$p2 library=$p3 azurerm=$p4 (want 1 1 1 0)"
 okg=$(printf '%s\n' $OWNER $CONTRIB $UAA $READER $MGC $RPC $RBACADM $(tail -n +2 lib/alz/policy-identity-allow-list.tsv | cut -f1) | tr 'A-F' 'a-f')
-g=$(grep -rhoE "$GUID" docs/validation/wp4/ docs/validation/wp5/ evidence/ 2>/dev/null | tr 'A-F' 'a-f' | sort -u | grep -vxFf <(echo "$okg") | wc -l)
-[ "$g" = 0 ] && pass "P14 no GUIDs other than built-in role IDs in docs/validation/wp4/, docs/validation/wp5/ and evidence/" || fail "P14 $g non-built-in GUIDs in docs/validation/wp4/, wp5/ or evidence/"
+g=$(grep -rhoE "$GUID" docs/validation/wp4/ docs/validation/wp5/ docs/validation/wp6/ evidence/ 2>/dev/null | tr 'A-F' 'a-f' | sort -u | grep -vxFf <(echo "$okg") | wc -l)
+[ "$g" = 0 ] && pass "P14 no GUIDs other than built-in role IDs in docs/validation/wp4/, wp5/, wp6/ and evidence/" || fail "P14 $g non-built-in GUIDs in docs/validation/wp4/, wp5/, wp6/ or evidence/"
 
 # P15 exposure controls (ADR-0004, WP4-LL-001)
 sl=$(ghj "repos/$R/actions/secrets" | jq -r '[.secrets[].name] | sort | join(" ")'); es=$(ghj "repos/$R/environments/production/secrets" | jq -r '.total_count')
@@ -278,6 +278,18 @@ else fail "P15f pre-fix runs whose remaining logs expose data:$dirty"; fi
 if [ -f scripts/register-check.sh ]; then rcl=$(bash scripts/register-check.sh 2>&1); rcr=$?
   [ $rcr = 0 ] && pass "P16 ${rcl#PASS  }" || fail "P16 ${rcl#FAIL  }"
 else fail "P16 scripts/register-check.sh missing"; fi
+# P16b F-034, F-039 (WP6 N6, N11): the daily register check is alive, not only written down. register-daily must be
+# active (GitHub disables schedules after 60 days without repository activity) and have a successful SCHEDULED run in
+# the last 72 h (one interval + the ~17 h delay observed in WP6 Step 0 + one dropped run). A manual dispatch does not count.
+wdj=$(ghj "repos/$R/actions/workflows/register-daily.yml" 2>/dev/null); wst=$(jq -r '.state // empty' <<<"$wdj" 2>/dev/null)
+lsj=$(ghj "repos/$R/actions/workflows/register-daily.yml/runs?event=schedule&status=success&per_page=1" 2>/dev/null)
+lsr=$(jq -r '.workflow_runs[0].created_at // empty' <<<"$lsj" 2>/dev/null)
+if [ -z "$wst" ] || [ -z "$lsj" ]; then open "P16b register-daily state or scheduled runs not readable"
+elif [ "$wst" != active ]; then fail "P16b register-daily state=$wst (want active): the daily register check is not running"
+elif [ -z "$lsr" ]; then fail "P16b register-daily has no successful scheduled run"
+else lsa=$(( ($(date -u +%s) - $(date -u -d "$lsr" +%s)) / 3600 ))
+  [ "$lsa" -le 72 ] && pass "P16b register-daily active; last successful scheduled run $lsr (${lsa} h ago, limit 72 h)" \
+    || fail "P16b register-daily last successful scheduled run $lsr is ${lsa} h old (limit 72 h)"; fi
 
 # P17 F-005 (owner decision 2026-12-09): the contact-write rows stay inside their boundary until they age out
 # P17a prevention: AzureActivity kept exactly 90 days, workspace 30 days, no data export rules
@@ -369,6 +381,18 @@ else rec=$(awk -F'\t' 'NR>1 && $3=="0" {sub(/^wp/,"",$1); print $1}' "$GR" | sor
   rd=$(grep -c "WP0-WP${mx} closed" README.md)
   [ -z "$miss" ] && [ "$rd" -ge 1 ] && pass "P22 F-028: gates recorded for wp$(sed 's/ /, wp/g' <<<"$rec") (newest validator wp$lw); README.md states WP0-WP$mx closed" \
     || fail "P22 F-028: unrecorded gates [${miss# }] (newest validator wp$lw); README.md 'WP0-WP$mx closed' lines=$rd"; fi
+
+# P23 F-040 (WP6 DP11 A): wp5 W3 reads job and step data of 3 runs that GitHub may stop returning. The snapshot in
+# docs/validation/wp5/w3-snapshot.tsv is the record; when GitHub still returns the runs, live data must equal it.
+SN=docs/validation/wp5/w3-snapshot.tsv
+if [ ! -f "$SN" ] || [ ! -f scripts/w3-snapshot.sh ]; then fail "P23 F-040: $SN or scripts/w3-snapshot.sh missing"
+else w3w=$( . docs/validation/wp5/runs.env; printf '%s\n' "$S2_PUSH_RUN" "$S3_PUSH_RUN" "$S4_PUSH_RUN" | sort -u | paste -sd' ')
+  w3s=$(tail -n +2 "$SN" | cut -f1 | sort -u | paste -sd' '); w3n=$(tail -n +2 "$SN" | grep -c .)
+  w3l=$(bash scripts/w3-snapshot.sh 2>/dev/null); w3r=$?
+  if [ "$w3s" != "$w3w" ] || [ "$w3n" = 0 ]; then fail "P23 F-040: snapshot runs [$w3s] want [$w3w] ($w3n rows)"
+  elif [ $w3r != 0 ]; then pass "P23 F-040: snapshot holds the 3 W3 runs ($w3n job steps); GitHub did not return live data, so the snapshot is the record"
+  elif [ "$w3l" = "$(cat "$SN")" ]; then pass "P23 F-040: live job and step data of the 3 W3 runs = snapshot ($w3n job steps)"
+  else fail "P23 F-040: live data differs from the snapshot ($(diff <(cat "$SN") <(echo "$w3l") | grep -c '^[<>]') lines)"; fi; fi
 
 echo "----"
 [ $f -gt 0 ] && { echo "RESULT: FAIL ($f fail, $o open)"; exit 1; }

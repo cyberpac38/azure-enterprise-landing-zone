@@ -1,7 +1,8 @@
 # WP5 DP3 A (register F-019): the findings register is checked every day, not only at gates, so a lapsed review or
-# expiry date fails within a day. No Azure login, no secrets, no variables: prints finding IDs and problems only.
+# expiry date fails within about 2 days (GitHub can delay scheduled runs: about 17 h observed in WP6 Step 0, F-039). No Azure login, no secrets, no variables: prints finding IDs and problems only.
 # A failed scheduled run is notified to the repository owner by GitHub. GitHub disables schedules after 60 days without
-# repository activity; platform-validate.sh P16 still catches a lapse at the next gate.
+# repository activity; platform-validate.sh P16b fails a gate when this workflow is not active or has no successful
+# scheduled run in 72 h (F-034, F-039). WP6 DP10 A: a second step fails 21 days before an accepted risk's review or expiry.
 name: register-daily
 
 on:
@@ -23,3 +24,5 @@ jobs:
           persist-credentials: false
       - name: Findings register check
         run: bash scripts/register-check.sh
+      - name: Review and expiry lead time (accepted risks due within 21 days; daily only, never blocks PRs)
+        run: REGISTER_LEADTIME_DAYS=21 bash scripts/register-check.sh

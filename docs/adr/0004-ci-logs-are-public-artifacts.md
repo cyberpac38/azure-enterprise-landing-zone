@@ -27,3 +27,11 @@ In WP4 Step 6 the same channel carried personal data: the Defender security cont
 - Logs of earlier runs that contain the identifiers are deleted after the WP4 evidence quotes what it needs (the run, job and step conclusions survive log deletion). Run 47916877356 (personal data) is deleted immediately.
 - Tenant and subscription IDs cannot be rotated; their past exposure is accepted residual risk (reconnaissance and phishing pretext, not access), recorded with its boundary, owner, review date, detection and expansion control as F-003 in [`evidence/findings-register.tsv`](../../evidence/findings-register.tsv). A client ID alone cannot obtain a token: the federated credentials accept only this repository's exact immutable-ID subjects (WP1).
 - `TAG_OWNER` stays a variable: it is a tag value that is visible on every resource anyway, and it must not be personal data (WP4 validator).
+
+## Amendment 1 (2026-12-11, WP6 DP4 A, register F-032)
+
+WP6 adds subscription 2 (landing zone, `mg-online`). Its ID is an identifier of the same class as `AZURE_SUBSCRIPTION_ID`.
+
+- Decision 4 becomes: exactly **six** identifier secrets once subscription 2 exists, the five above plus `AZURE_SUBSCRIPTION_ID_LZ1`. It is created in WP6 Step 3, together with subscription 2, and before any workflow run uses it. Until then the set stays five.
+- Decision 5 applies to it: the exposure scans (`platform-validate.sh` P15c, P15d) include its value from the same PR that adds the secret, and P15a checks the exact set of six.
+- Looking the ID up in Terraform by display name instead (no secret) was rejected: only secrets are masked before a step header is printed, which is the WP4-LL-001 root cause.

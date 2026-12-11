@@ -3,9 +3,13 @@
 # Carried unchanged in substance from WP4 V16; runs on every PR and push (terraform-ci selftest, required through
 # ci-result), daily (register-daily.yml) and in every gate (platform-validate.sh P16). WP5 G1/G6, register F-019.
 # Usage (repository root): bash scripts/register-check.sh [register.tsv]   Env REGISTER_TODAY=YYYY-MM-DD (tests only).
+# Env REGISTER_LEADTIME_DAYS=N (WP6 DP10 A, used only by register-daily.yml): an ACCEPTED risk whose review or expiry
+# date falls within N days also fails, so the owner is warned while there is time. PR checks run without it.
 # Exit 0 PASS, 1 FAIL. Prints finding IDs and problems only.
 set -uo pipefail
 REG=${1:-evidence/findings-register.tsv}; TODAY=${REGISTER_TODAY:-$(date -u +%F)}
+LEAD=${REGISTER_LEADTIME_DAYS:-0}; [[ "$LEAD" =~ ^[0-9]+$ ]] || { echo "FAIL  register: REGISTER_LEADTIME_DAYS=$LEAD"; exit 1; }
+LIMIT=$(date -u -d "$TODAY + $LEAD days" +%F)
 # A reference resolves when it points at something that exists now:
 #   validator:<name>:<check>  -> scripts/<name>-validate.sh has a "# <check> " header or a "<check> " result label
 #   adr:<nnnn>                -> docs/adr/<nnnn>-*.md
@@ -37,11 +41,12 @@ while IFS=$'\037' read -r id title src typ st ct cref prev det own rev exp clo a
   if [ "$st" != closed ]; then [[ "$rev" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$rev" < "$TODAY" ]] || p="$p review_date=$rev(lapsed-or-missing)"; fi
   [ -z "$exp" ] || { [[ "$exp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$exp" < "$TODAY" ]]; } || p="$p expired=$exp"
   if [ "$st" = accepted ]; then for fld in acc nacc bnd expc; do [ -n "${!fld}" ] || p="$p missing:$fld"; done
-    resolve "$expc" || p="$p expansion_control-unresolved"; fi
+    resolve "$expc" || p="$p expansion_control-unresolved"
+    if [ "$LEAD" -gt 0 ]; then for d in "$rev" "$exp"; do [ -n "$d" ] && [[ "$d" < "$LIMIT" ]] && p="$p due:$d(within-${LEAD}d)"; done; fi; fi
   [ -z "$p" ] || probs="$probs $id:$p;"
 done < <(tail -n +2 "$REG" | tr '\t' '\037')  # \037: a non-whitespace separator, so empty fields do not collapse
 if [ -z "$probs" ] && [ "$nrow" -gt 0 ]; then
-  echo "PASS  register: $nrow findings ($(cut -f5 "$REG" | tail -n +2 | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')); every prevention control resolves; accepted risks bounded; no lapsed review or expiry (today $TODAY)"
+  echo "PASS  register: $nrow findings ($(cut -f5 "$REG" | tail -n +2 | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')); every prevention control resolves; accepted risks bounded; no lapsed review or expiry (today $TODAY)$([ "$LEAD" -gt 0 ] && echo "; no accepted review or expiry within $LEAD days")"
   exit 0
 fi
 echo "FAIL  register ($nrow rows, today $TODAY):$probs"; exit 1
