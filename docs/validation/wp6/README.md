@@ -56,3 +56,35 @@ Plan correction (owner decision 2026-12-11): the plan said "CI rebuild via `work
 Defect (mine): the first package's local `terraform init` added hashes to the committed `.terraform.lock.hcl`, and the destroy precondition stopped on the dirty tree. Nothing was deleted. Version 2 runs `init -lockfile=readonly`; the owner restored the file after checking that only hash lines had been added.
 
 Control (owner decision 2026-12-11, F-029): the rehearsal rule is now checked, not only written down. [`../rehearsals.tsv`](../rehearsals.tsv) records every stack CI applies (10 rehearsed in WP3; 20 by the WP4 DP10 A substitute, a reviewed `plan -destroy`; 30 here). `scripts/rehearsal-check.sh` fails when a CI-applied stack has no row or a row's evidence does not resolve; it runs in CI selftest (with a self-test of 2 pass and 11 failure cases) and as platform-validate P24. Stack 40 must add a `planned` row in its first PR (Step 6) or CI fails; the WP6 gate runs the check with `REHEARSAL_NO_PLANNED=1`, so Step 9 must turn it into `rehearsed`. Limit: the check proves a record with resolvable evidence exists, not that the rehearsal was done well; the owner's review of the step output covers that.
+
+## Step 3: subscription 2 and its identifier controls (S3-1 A, S3-2 A, S3-3 A; F-032)
+
+Owner decisions (2026-12-11): name `sub-lz-online-prod-001` (S3-1 A); created by a script through the subscription alias API, its ID only ever in variables and in the secret (S3-2 A); the owner registers the 13 providers every stack needs, because the providers run with `resource_provider_registrations = "none"` (S3-3 A). Explicit go for the creation given 2026-12-11 20:13Z.
+
+| Part | When (UTC) | Evidence |
+|---|---|---|
+| 3a preflight (`scripts/steps/wp6-step3a.sh`, read-only) | 2026-12-11 20:02 | G1 the owner holds Billing account, Billing profile and Invoice section owner (1 account, 1 profile, 1 invoice section; the create-action name match found nothing, so G1 stands on the role names); G2 a new subscription lands under the Tenant Root group (no default management group); the tenant subscription policy blocks subscriptions leaving and entering the directory; G3 the 13 providers are Registered on subscription 1; G4 the name is unused |
+| 3b create (`scripts/steps/wp6-step3b.sh`) | 2026-12-11 20:18 to 2026-12-12 20:13 | Three refusals at the alias PUT, `NotAllowed/NoAzurePlanFound`; nothing created. See Billing standing. Fourth attempt: alias `Succeeded` |
+| 3b resume (v2 to v4) | 2026-12-12 21:40 to 22:33 | v4 `STEP3B_DONE`, V1 to V11 PASS: Enabled; exactly one subscription with the name; parent Tenant Root group; one role assignment (the creator's Owner); 0 resources; 13 providers Registered; Defender Free 16 plus the built-in Discovery and FoundationalCspm (the P13 baseline); no security contact; inherited policy = the 3 Tenant Root `sys.*`, plus `SecurityCenterBuiltIn` on the subscription itself (added when Microsoft.Security is registered); BS-family quota 0 of 10 in eastus2; repository secrets = the 6 names. Offer `PayAsYouGo_2014-09-01`, spending limit Off |
+
+### Billing standing
+
+The refusals were caused by billing, not by permissions. The read-only diagnostic (`scripts/steps/wp6-step3b-diag.sh`) showed the billing account and profile Active and the Azure plan enabled, but one invoice OverDue (dated and due 2026-12-09) and subscription 1's billing status PastDue. The owner paid on 2026-12-12; the invoice turned Paid at once, the billing subscription turned Active about 4 hours later, and the next create succeeded. Nothing watched payment status before this, and Step 3a checked roles only. An unpaid subscription can be disabled, which would have stopped subscription 1 as well.
+
+Control (F-042): platform-validate P26 fails on any OverDue invoice in the last 400 days or any billing subscription that is not Active, and stops OPEN if it cannot read them. It prints counts only; billing account, profile and invoice-section IDs are not GUIDs, so the output mask would not catch them, and the check discards az errors for that reason. Limit: it runs when the owner runs platform-validate. CI holds no billing credential (ADR-0004), so between runs the invoice notices to the billing account owner are the only signal.
+
+### Step 3b assumptions
+
+Four assumptions in my script were wrong, found in turn as the owner ran it (F-043). Each stopped the script or reported OPEN or FAIL; none changed Azure beyond the intended subscription.
+
+- A new subscription was not visible within 5 minutes of the alias succeeding (v1 stopped before the secret and providers; v2 added `resume` and a 15-minute wait).
+- `az rest` resolves a `/subscriptions/<id>` URL through the local az profile, so it reported the subscription "not found" until the profile was refreshed (v3 runs `az account list --all --refresh`; platform-validate does the same).
+- `Microsoft.Management`, `Microsoft.Authorization` and `Microsoft.Resources` were assumed registered on a new subscription; `Microsoft.Management` was not (v4 registers all 13; P25 checks them).
+- V7 treated every Standard Defender plan as paid. Discovery and FoundationalCspm are Standard on every subscription by default and free; the rule is now the P13 rule.
+
+### Controls added by the Step 3 PR
+
+- ADR-0004 Amendment 1 is in force: six identifier secrets. P15a checks the exact set; P15c and P15d scan subscription 2's ID, which platform-validate finds by its display name and stops OPEN unless exactly one subscription has it (F-032 closed). The secret existed from 2026-12-12 22:33Z; no workflow uses it yet, and P15d scans every job log since the WP4 fix, so the scan covers that interval too.
+- P25 (F-041): while subscription 2 is under the Tenant Root group it must hold 0 resources, only the creator's Owner, no policy assignment of its own except `SecurityCenterBuiltIn`, and the 13 providers; once in `mg-online`, the providers. P25b pins the tenant subscription policy (no subscription leaves or enters the directory). F-041 closes at Step 5.
+- P26 (F-042): billing standing, as above.
+- The Step 3 scripts are committed under `scripts/steps/` (step-lint covers them).
