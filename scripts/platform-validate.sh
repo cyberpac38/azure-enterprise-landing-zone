@@ -5,8 +5,10 @@
 # and the WP4 V13 resource-type baseline (each work package checks its own resource baseline; F-023). Added: P17 (F-005),
 # P7b (F-020), P18 (F-022), P19 (F-013), P20 (F-024), P21 (F-025, ADR-0005),
 # P22 (F-028). WP6 Step 1 added P16b (F-034, F-039: register-daily liveness) and P23 (F-040: wp5 W3 snapshot).
-# WP6 Step 2 added P24 (F-029: a rehearsal record for every CI-applied stack).
-# READ-ONLY: az (GET, preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
+# WP6 Step 2 added P24 (F-029: a rehearsal record for every CI-applied stack). WP6 Step 3 added subscription 2 to the
+# identifier set (P15a six secrets, P15c/P15d scan its ID), P25 (F-041: subscription 2 before placement) and P26 (F-042:
+# billing standing).
+# READ-ONLY: az (GET, the management-group getEntities read (POST), `account list --refresh` (local profile only), preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
 # and a time limit; role assignments are read per scope, never with --assignee/--all (F-016); job logs are read with
@@ -23,7 +25,8 @@ OWNER=8e3af657-a8ff-443c-a75c-2fe8c4bcb635; CONTRIB=b24988ac-6180-42a0-ab88-20f7
 READER=acdd72a7-3385-48ef-bd42-f606fba81ae7; MGC=5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c; RPC=36243c78-bf99-498c-9df9-86d9f8d28608
 RBACADM=f58310d9-a9f6-439a-9e8d-f62e7b41a168
 MGS="mg-alz mg-platform mg-landingzones mg-corp mg-online mg-sandbox mg-security mg-management mg-connectivity mg-identity mg-decommissioned"
-SECRETS="AZURE_CLIENT_ID_APPLY AZURE_CLIENT_ID_PLAN AZURE_STATE_OWNER_OBJECT_ID AZURE_SUBSCRIPTION_ID AZURE_TENANT_ID"
+SECRETS="AZURE_CLIENT_ID_APPLY AZURE_CLIENT_ID_PLAN AZURE_STATE_OWNER_OBJECT_ID AZURE_SUBSCRIPTION_ID AZURE_SUBSCRIPTION_ID_LZ1 AZURE_TENANT_ID"
+LZ1_NAME=sub-lz-online-prod-001  # subscription 2 (WP6 S3-1 A); found by this public name, its ID is never committed
 GUID='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 EMAIL='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 PHONE='\+[0-9][0-9 ().-]{8,18}[0-9]'
@@ -59,9 +62,14 @@ idj(){ az identity show -g $STATE_RG -n "$1" -o json 2>/dev/null; }
 PLAN_J=$(idj id-github-plan-prod-eus2-001); APPLY_J=$(idj id-github-apply-prod-eus2-001)
 PLAN_P=$(jq -r '.principalId // empty' <<<"$PLAN_J"); APPLY_P=$(jq -r '.principalId // empty' <<<"$APPLY_J")
 [ -n "$PLAN_P" ] && [ -n "$APPLY_P" ] || { echo "OPEN  cannot read the plan/apply identities"; exit 2; }
-# Identifier values for the exposure scans (V15): tenant, subscription, owner object, both identities' client and object IDs.
+# Subscription 2 (ADR-0004 Amendment 1): exactly one subscription with LZ1_NAME. --refresh: az resolves subscription URLs
+# through the local profile, which does not know a subscription created after the last login (WP6 Step 3b).
+SUB2=$(az account list --all --refresh -o json 2>/dev/null | jq -r --arg n "$LZ1_NAME" '[.[] | select(.name == $n)] | if length == 1 then .[0].id else empty end')
+[ -n "$SUB2" ] || { echo "OPEN  subscription 2 ($LZ1_NAME) not found exactly once"; exit 2; }
+# Identifier values for the exposure scans (V15): tenant, both subscriptions, owner object, both identities' client and object IDs.
 IDF=$(mktemp); trap 'rm -f "$TMPE" "$IDF"' EXIT
-printf '%s\n' "$TID" "$SUB" "$ME" "$PLAN_P" "$APPLY_P" "$(jq -r .clientId <<<"$PLAN_J")" "$(jq -r .clientId <<<"$APPLY_J")" | tr 'A-F' 'a-f' | grep -E "^$GUID$" | sort -u > "$IDF"
+printf '%s\n' "$TID" "$SUB" "$SUB2" "$ME" "$PLAN_P" "$APPLY_P" "$(jq -r .clientId <<<"$PLAN_J")" "$(jq -r .clientId <<<"$APPLY_J")" | tr 'A-F' 'a-f' | grep -E "^$GUID$" | sort -u > "$IDF"
+[ "$(wc -l < "$IDF")" = 8 ] || { echo "OPEN  identifier list has $(wc -l < "$IDF") distinct values (want 8)"; exit 2; }
 # Role assignments at each mg- scope (exact scope) and at the subscription, read once: "scope \t principal \t roleId \t condition"
 RA=$( { for m in $MGS; do az role assignment list --scope "$MGP/$m" -o json 2>/dev/null | jq -r --arg s "$MGP/$m" --arg m "$m" \
           '.[] | select((.scope|ascii_downcase)==($s|ascii_downcase)) | [$m, .principalId, (.roleDefinitionId|split("/")|last), (.condition // "")] | @tsv'; done
@@ -236,12 +244,12 @@ sl=$(ghj "repos/$R/actions/secrets" | jq -r '[.secrets[].name] | sort | join(" "
 vl=$(ghj "repos/$R/actions/variables" | jq -r '[.variables[].name] | sort | join(" ")'); tv=$(ghj "repos/$R/actions/variables/TAG_OWNER" | jq -r '.value')
 tvx=$(printf '%s' "$tv" | grep -cE "$EMAIL|$PHONE" || true)
 [ "$sl" = "$SECRETS" ] && [ "$es" = 0 ] && [ "$vl" = TAG_OWNER ] && [ "$tvx" = 0 ] \
-  && pass "P15a secrets = exactly the 5 identifiers (no credentials, none in production); variables = TAG_OWNER, not an email or phone" \
+  && pass "P15a secrets = exactly the 6 identifiers (no credentials, none in production); variables = TAG_OWNER, not an email or phone" \
   || fail "P15a secrets=[$sl] env-secrets=$es variables=[$vl] TAG_OWNER email/phone=$tvx"
 wv=$(grep -hoE 'vars\.[A-Z_]+' .github/workflows/*.yml | sort -u | paste -sd' '); ws=$(grep -hoE 'secrets\.[A-Z_]+' .github/workflows/*.yml | sed 's/secrets\.//' | sort -u | grep -vxF -f <(tr ' ' '\n' <<<"$SECRETS") | paste -sd' ')
 cs=$(grep -rlE 'client_secret|ARM_CLIENT_SECRET|ARM_CLIENT_CERTIFICATE|AccountKey=' .github/ 2>/dev/null | paste -sd' ')
 [ "$wv" = vars.TAG_OWNER ] && [ -z "$ws" ] && [ -z "$cs" ] \
-  && pass "P15b workflows: identifiers only from the 5 secrets, only TAG_OWNER from variables, no credential inputs" \
+  && pass "P15b workflows: identifiers only from the 6 secrets, only TAG_OWNER from variables, no credential inputs" \
   || fail "P15b workflows: variables used=[$wv] other secrets=[$ws] credential patterns in=[$cs]"
 fs=$(git ls-files -z | xargs -0 cat 2>/dev/null | exposure "$IDF")
 [ "$fs" = "ids=0 emails=0 phones=0" ] && pass "P15c tracked files ($(git ls-files | wc -l)): no identifier value, email or phone" || fail "P15c tracked files: $fs"
@@ -401,6 +409,55 @@ else w3w=$( . docs/validation/wp5/runs.env; printf '%s\n' "$S2_PUSH_RUN" "$S3_PU
 if [ -f scripts/rehearsal-check.sh ]; then rhl=$(bash scripts/rehearsal-check.sh 2>&1); rhr=$?
   [ $rhr = 0 ] && pass "P24 F-029 ${rhl#PASS  }" || fail "P24 F-029 ${rhl#FAIL  }"
 else fail "P24 F-029 scripts/rehearsal-check.sh missing"; fi
+
+# P25 F-041 (WP6 Step 3, plan R2): subscription 2 is created under the Tenant Root group, outside every ALZ policy, until
+# Step 5 places it in mg-online. While it is there it must stay empty: 0 resources, the creator's Owner as the only role
+# (none inherited), no policy assignment of its own except Defender's SecurityCenterBuiltIn, and the 13 providers every
+# stack needs registered (resource_provider_registrations = "none"). Its parent must be the root group or mg-online.
+REGP="Microsoft.Network Microsoft.Compute Microsoft.Storage Microsoft.Insights Microsoft.Consumption Microsoft.CostManagement Microsoft.OperationalInsights Microsoft.Security Microsoft.PolicyInsights Microsoft.GuestConfiguration Microsoft.Management Microsoft.Authorization Microsoft.Resources"
+# parent: direct reads under mg-online and the Tenant Root group, else the entities API (a read-only POST, as in 3b V3)
+p2=""; az account management-group subscription show -n mg-online -s "$SUB2" > /dev/null 2>&1 && p2=mg-online
+[ -z "$p2" ] && az account management-group subscription show -n "$TID" -s "$SUB2" > /dev/null 2>&1 && p2=root
+if [ -z "$p2" ]; then p2id=$(az rest --method post --url "/providers/Microsoft.Management/getEntities?api-version=2021-04-01" -o json 2>/dev/null | jq -r --arg s "$SUB2" '.value[]? | select(.name == $s) | .properties.parent.id // empty' 2>/dev/null)
+  case "$p2id" in "") p2=unreadable;; */"$TID") p2=root;; *) p2=${p2id##*/};; esac; fi
+p2pl=$(az provider list --subscription "$SUB2" -o json 2>/dev/null | jq -r '.[] | "\(.namespace)|\(.registrationState)"'); p2nr=""
+for n in $REGP; do grep -qix "$n|Registered" <<<"$p2pl" || p2nr="$p2nr $n"; done
+if [ "$p2" = unreadable ] || [ -z "$p2pl" ]; then open "P25 F-041 subscription 2 parent or providers not readable"
+elif [ "$p2" = root ]; then
+  p2ra=$(az role assignment list --scope "/subscriptions/$SUB2" --include-inherited -o json 2>/dev/null)
+  p2o=$(jq -r --arg me "$ME" --arg o "$OWNER" '[.[] | select(.principalId == $me and (.roleDefinitionId|endswith($o)) and (.scope|test("^/subscriptions/[^/]+$")))] | length' <<<"$p2ra" 2>/dev/null)
+  p2n=$(jq 'length' <<<"$p2ra" 2>/dev/null); p2r=$(az resource list --subscription "$SUB2" --query "length(@)" -o tsv 2>/dev/null)
+  p2pa=$(az rest --method get --url "/subscriptions/$SUB2/providers/Microsoft.Authorization/policyAssignments?api-version=2023-04-01&\$filter=atScope()" -o json 2>/dev/null | jq -r '[.value[] | select(.properties.scope|test("^/subscriptions/[^/]+$")) | .name] | sort | join(" ")' 2>/dev/null)
+  [ "$p2n" = 1 ] && [ "$p2o" = 1 ] && [ "$p2r" = 0 ] && [ "$p2pa" = SecurityCenterBuiltIn ] && [ -z "$p2nr" ] \
+    && pass "P25 F-041 subscription 2 under the Tenant Root group and empty: 0 resources, only the creator's Owner, only SecurityCenterBuiltIn, 13 providers registered" \
+    || fail "P25 F-041 subscription 2 at root: role assignments=${p2n:-?} (owner Owner=${p2o:-?}) resources=${p2r:-?} own policy assignments=[${p2pa}] unregistered=[${p2nr# }]"
+elif [ "$p2" = mg-online ]; then [ -z "$p2nr" ] && pass "P25 F-041 subscription 2 placed in mg-online; 13 providers registered" || fail "P25 F-041 subscription 2 in mg-online; unregistered=[${p2nr# }]"
+else fail "P25 F-041 subscription 2 parent=$p2 (want the root group or mg-online)"; fi
+# P25b tenant subscription policy (WP6 Step 3a): subscriptions cannot be moved into or out of this directory
+tsp=$(az rest --method get --url "/providers/Microsoft.Subscription/policies/default?api-version=2021-10-01" -o json 2>/dev/null | jq -r '"\(.properties.blockSubscriptionsLeavingTenant)/\(.properties.blockSubscriptionsIntoTenant)"' 2>/dev/null)
+[ "$tsp" = true/true ] && pass "P25b tenant subscription policy blocks subscriptions leaving and entering the directory" || fail "P25b tenant subscription policy leaving/entering=[${tsp:-unreadable}] (want true/true)"
+
+# P26 F-042 (WP6 Step 3b): billing standing. An overdue invoice put subscription 1 in PastDue for 3 days; Azure refused
+# subscription 2 (NoAzurePlanFound) and an unpaid subscription can be disabled. No invoice may be OverDue and every billing
+# subscription must be Active. Counts only: billing account, profile and invoice-section IDs are never printed, and az
+# errors are discarded because they would carry them.
+bget(){ az rest --method get --url "/providers/Microsoft.Billing/billingAccounts$1" -o json 2>/dev/null; }
+bba=$(bget "?api-version=2020-05-01" | jq -r '[.value[]? | select(.properties.agreementType == "MicrosoftCustomerAgreement")] | if length == 1 then .[0].name else empty end' 2>/dev/null)
+bov=0; bsn=0; bsx=0; bok=1; bfrom=$(date -u -d "$TODAY - 400 days" +%F)
+if [ -z "$bba" ]; then bok=0; else
+  bps=$(bget "/$bba/billingProfiles?api-version=2020-05-01" | jq -r '.value[]?.name' 2>/dev/null); [ -n "$bps" ] || bok=0
+  for bbp in $bps; do
+    if bij=$(bget "/$bba/billingProfiles/$bbp/invoices?api-version=2020-05-01&periodStartDate=$bfrom&periodEndDate=$TODAY"); then
+      bov=$((bov + $(jq '[.value[]? | select(.properties.status == "OverDue")] | length' <<<"$bij"))); else bok=0; fi
+    biss=$(bget "/$bba/billingProfiles/$bbp/invoiceSections?api-version=2020-05-01" | jq -r '.value[]?.name' 2>/dev/null); [ -n "$biss" ] || bok=0
+    for bis in $biss; do
+      if bsj=$(bget "/$bba/billingProfiles/$bbp/invoiceSections/$bis/billingSubscriptions?api-version=2020-05-01"); then
+        bsn=$((bsn + $(jq '[.value[]?] | length' <<<"$bsj")))
+        bsx=$((bsx + $(jq '[.value[]? | select((.properties.subscriptionBillingStatus // .properties.status // "") != "Active")] | length' <<<"$bsj"))); else bok=0; fi
+    done; done; fi
+if [ $bok = 0 ] || [ $bsn = 0 ]; then open "P26 F-042 billing account, invoices or billing subscriptions not readable (billing subscriptions read=$bsn)"
+elif [ $bov = 0 ] && [ $bsx = 0 ]; then pass "P26 F-042 billing: 0 overdue invoices since $bfrom; all $bsn billing subscriptions Active"
+else fail "P26 F-042 billing: $bov overdue invoice(s); $bsx of $bsn billing subscriptions not Active (pay in the portal: Azure refuses new subscriptions and may disable unpaid ones)"; fi
 
 echo "----"
 [ $f -gt 0 ] && { echo "RESULT: FAIL ($f fail, $o open)"; exit 1; }

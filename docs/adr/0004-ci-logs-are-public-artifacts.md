@@ -35,3 +35,5 @@ WP6 adds subscription 2 (landing zone, `mg-online`). Its ID is an identifier of 
 - Decision 4 becomes: exactly **six** identifier secrets once subscription 2 exists, the five above plus `AZURE_SUBSCRIPTION_ID_LZ1`. It is created in WP6 Step 3, together with subscription 2, and before any workflow run uses it. Until then the set stays five.
 - Decision 5 applies to it: the exposure scans (`platform-validate.sh` P15c, P15d) include its value from the same PR that adds the secret, and P15a checks the exact set of six.
 - Looking the ID up in Terraform by display name instead (no secret) was rejected: only secrets are masked before a step header is printed, which is the WP4-LL-001 root cause.
+
+Status (2026-12-12, WP6 Step 3): in force. Subscription 2 (`sub-lz-online-prod-001`) and `AZURE_SUBSCRIPTION_ID_LZ1` were created on 2026-12-12; the Step 3 PR moved P15a to the set of six and added the ID to the P15c and P15d scans (register F-032 closed). No workflow used the secret before that PR, and P15d scans every job log since the WP4 fix, so the interval is covered.
