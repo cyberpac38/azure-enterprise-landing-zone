@@ -26,7 +26,7 @@ variables {
   state_owner_object_id = "00000000-0000-0000-0000-000000000004"
 }
 
-run "lz1_roles_match_wp6_step4" {
+run "lz1_roles_match_wp6_step5_fallback1" {
   command = apply # against the mock provider only
 
   assert {
@@ -46,12 +46,12 @@ run "lz1_roles_match_wp6_step4" {
     error_message = "no Owner or User Access Administrator on subscription 2"
   }
   assert {
-    condition     = azurerm_role_assignment.lz1["apply_lz1_rbac_admin_temporary"].condition == azurerm_role_assignment.mg["apply_alz_rbac_admin"].condition && azurerm_role_assignment.lz1["apply_lz1_rbac_admin_temporary"].condition_version == "2.0"
-    error_message = "the temporary RBAC Administrator carries exactly the mg-alz condition (v2.0)"
+    condition     = alltrue([for k, v in azurerm_role_assignment.lz1 : v.condition == null])
+    error_message = "no subscription-2 role carries a condition (condition_version is computed, so only condition is asserted): the move's permission check does not count a conditioned RBAC Administrator (F-046)"
   }
   assert {
-    condition     = join(",", [for k, v in azurerm_role_assignment.lz1 : k if v.condition != null]) == "apply_lz1_rbac_admin_temporary"
-    error_message = "only the RBAC Administrator carries a condition"
+    condition     = azurerm_role_assignment.lz1["apply_lz1_rbac_admin_temporary"].description == "WP6 Step 4 apply_lz1_rbac_admin_temporary (DP2 D; temporary, register F-044)"
+    error_message = "the RBAC Administrator on subscription 2 is marked temporary (F-044)"
   }
   assert {
     condition     = alltrue([for k, v in azurerm_role_assignment.lz1 : v.principal_type == "ServicePrincipal"])

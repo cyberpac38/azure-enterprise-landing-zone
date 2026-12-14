@@ -79,6 +79,6 @@ Applying this needs User Access Administrator at `mg-alz`, so the owner applies 
 |---|---|---|
 | `plan_lz1_reader` | plan identity | Reader (S4-1 A: CI plans of this stack refresh these assignments before placement) |
 | `apply_lz1_contributor` | apply identity | Contributor (ADR-0003 D7, as on subscription 1) |
-| `apply_lz1_rbac_admin_temporary` | apply identity | Role Based Access Control Administrator with **the same condition** as `apply_alz_rbac_admin`. **Temporary** (register F-044): moving a subscription needs role-assignment write and delete on it. Removed by a 00-bootstrap change after the Step 5 move; platform-validate P25c fails it after the F-044 expiry |
+| `apply_lz1_rbac_admin_temporary` | apply identity | Role Based Access Control Administrator **without a condition**. **Temporary** (register F-044): moving a subscription needs role-assignment write and delete on it, and the move's permission check does not count a conditioned grant (WP6 Step 5, F-046; the Step 4 version carried the mg-alz condition and was refused). Removed by a 00-bootstrap change after the Step 5 move; platform-validate P25c fails it after the F-044 expiry or if it carries a condition |
 
-The owner holds Owner on subscription 2 (WP6 Step 3b), so this part needs no elevation. `tests/lz1-roles.tftest.hcl` asserts the scope, the roles, and that the condition equals the mg-alz one.
+The owner holds Owner on subscription 2 (WP6 Step 3b), so this part needs no elevation. `tests/lz1-roles.tftest.hcl` asserts the scope, the roles, that no subscription-2 role carries a condition, and that the RBAC Administrator is marked temporary.

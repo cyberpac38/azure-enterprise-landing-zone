@@ -259,8 +259,9 @@ resource "azurerm_role_assignment" "mg" {
 # so no mg-alz role reaches it until Step 5 places it in mg-online. The same two standing roles as on subscription 1
 # (ADR-0003 D7): plan identity Reader (so CI plans of this stack can refresh these assignments before placement), apply
 # identity Contributor. TEMPORARY (register F-044, expiry in the register): the apply identity's RBAC Administrator on
-# subscription 2, with the mg-alz allow-list condition, because moving a subscription needs role-assignment write and
-# delete on it. Step 5 removes this entry after the move; platform-validate P25/P25c fail it after the expiry date.
+# subscription 2, because moving a subscription needs role-assignment write and delete on it. It carries NO condition:
+# WP6 Step 5 showed that the move's permission check does not count a conditioned grant (register F-046; fallback 1,
+# owner decision S5-3 A). Step 5 removes this entry after the move; platform-validate P25c fails it after the expiry date.
 locals {
   lz1_scope = "/subscriptions/${var.subscription_id_lz1}"
   lz1_role_assignments = {
@@ -268,16 +269,19 @@ locals {
       principal_id = azurerm_user_assigned_identity.github["plan"].principal_id
       role         = "Reader"
       condition    = null
+      temporary    = false
     }
     apply_lz1_contributor = {
       principal_id = azurerm_user_assigned_identity.github["apply"].principal_id
       role         = "Contributor"
       condition    = null
+      temporary    = false
     }
     apply_lz1_rbac_admin_temporary = {
       principal_id = azurerm_user_assigned_identity.github["apply"].principal_id
       role         = "Role Based Access Control Administrator"
-      condition    = local.rbac_admin_condition # identical to mg-alz: allow-listed roles, service principals only
+      condition    = null # F-046: a conditioned grant does not satisfy the subscription move; bounded by F-044 instead
+      temporary    = true
     }
   }
 }
@@ -291,5 +295,5 @@ resource "azurerm_role_assignment" "lz1" {
   principal_type       = "ServicePrincipal"
   condition            = each.value.condition
   condition_version    = each.value.condition == null ? null : "2.0"
-  description          = "WP6 Step 4 ${each.key} (DP2 D${each.value.condition == null ? "" : "; temporary, register F-044"})"
+  description          = "WP6 Step 4 ${each.key} (DP2 D${each.value.temporary ? "; temporary, register F-044" : ""})"
 }
