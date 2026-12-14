@@ -7,7 +7,8 @@
 # P22 (F-028). WP6 Step 1 added P16b (F-034, F-039: register-daily liveness) and P23 (F-040: wp5 W3 snapshot).
 # WP6 Step 2 added P24 (F-029: a rehearsal record for every CI-applied stack). WP6 Step 3 added subscription 2 to the
 # identifier set (P15a six secrets, P15c/P15d scan its ID), P25 (F-041: subscription 2 before placement) and P26 (F-042:
-# billing standing). WP6 Step 4 added P25c (F-044: the pipeline grants on subscription 2, the temporary one dated).
+# billing standing). WP6 Step 4 added P25c (F-044: the pipeline grants on subscription 2, the temporary one dated) and
+# moved P15b to the shared name parser scripts/lib/ci-names.sh with a count check and a positive control (F-045).
 # READ-ONLY: az (GET, the management-group getEntities read (POST), `account list --refresh` (local profile only), preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -246,11 +247,17 @@ tvx=$(printf '%s' "$tv" | grep -cE "$EMAIL|$PHONE" || true)
 [ "$sl" = "$SECRETS" ] && [ "$es" = 0 ] && [ "$vl" = TAG_OWNER ] && [ "$tvx" = 0 ] \
   && pass "P15a secrets = exactly the 6 identifiers (no credentials, none in production); variables = TAG_OWNER, not an email or phone" \
   || fail "P15a secrets=[$sl] env-secrets=$es variables=[$vl] TAG_OWNER email/phone=$tvx"
-wv=$(grep -hoE 'vars\.[A-Z_]+' .github/workflows/*.yml | sort -u | paste -sd' '); ws=$(grep -hoE 'secrets\.[A-Z_]+' .github/workflows/*.yml | sed 's/secrets\.//' | sort -u | grep -vxF -f <(tr ' ' '\n' <<<"$SECRETS") | paste -sd' ')
+# P15b uses the one shared parser (F-045, WP6-LL-001): GitHub's name grammar, a count check (every secrets./vars.
+# reference must be an exact allowed name) and a positive control that every allowed name round-trips through the parser.
+. scripts/lib/ci-names.sh
+WFS=(.github/workflows/*.yml)
+wv=$(ci_refs vars "${WFS[@]}" | sort -u | paste -sd' '); ws=$(ci_refs secrets "${WFS[@]}" | sort -u | grep -vxF -f <(tr ' ' '\n' <<<"$SECRETS") | paste -sd' ')
+st=$(ci_ref_total secrets "${WFS[@]}"); sx=$(ci_ref_exact secrets "$SECRETS" "${WFS[@]}"); vt=$(ci_ref_total vars "${WFS[@]}"); vx=$(ci_ref_exact vars TAG_OWNER "${WFS[@]}")
 cs=$(grep -rlE 'client_secret|ARM_CLIENT_SECRET|ARM_CLIENT_CERTIFICATE|AccountKey=' .github/ 2>/dev/null | paste -sd' ')
-[ "$wv" = vars.TAG_OWNER ] && [ -z "$ws" ] && [ -z "$cs" ] \
-  && pass "P15b workflows: identifiers only from the 6 secrets, only TAG_OWNER from variables, no credential inputs" \
-  || fail "P15b workflows: variables used=[$wv] other secrets=[$ws] credential patterns in=[$cs]"
+if ! ci_roundtrip secrets "$SECRETS" || ! ci_roundtrip vars TAG_OWNER; then open "P15b positive control: the name parser does not return every allowed name exactly; P15b not evaluated"
+elif [ "$wv" = TAG_OWNER ] && [ -z "$ws" ] && [ -z "$cs" ] && [ "$st" = "$sx" ] && [ "$vt" = "$vx" ] && [ "$st" -gt 0 ]; then
+  pass "P15b workflows: identifiers only from the 6 secrets, only TAG_OWNER from variables, no credential inputs; references secrets $st = $sx exact, vars $vt = $vx exact; positive control: all 6 allowed secrets round-trip"
+else fail "P15b workflows: variables used=[$wv] other secrets=[$ws] credential patterns in=[$cs]; references secrets $st vs $sx exact, vars $vt vs $vx exact"; fi
 fs=$(git ls-files -z | xargs -0 cat 2>/dev/null | exposure "$IDF")
 [ "$fs" = "ids=0 emails=0 phones=0" ] && pass "P15c tracked files ($(git ls-files | wc -l)): no identifier value, email or phone" || fail "P15c tracked files: $fs"
 # P15e positive control first: the scanner must find planted values, including through ANSI escapes

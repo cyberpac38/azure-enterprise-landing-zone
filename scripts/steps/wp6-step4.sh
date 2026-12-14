@@ -11,7 +11,7 @@
 #   bash ~/wp6-step4-pkg/wp6-step4.sh apply;  echo "exit=$?"  AZURE CHANGE: local 00-bootstrap plan on main, checked = exactly the
 #                                                             3 creates, applied from the saved plan; read-back; re-plan clean;
 #                                                             platform-validate (P25 Step 4 state, P25c with the temporary grant).
-# Files (PR, 12): created stacks/00-bootstrap/tests/lz1-roles.tftest.hcl, scripts/steps/wp6-step4a.sh, scripts/steps/wp6-step4.sh;
+# Files (PR, 15; v3 adds scripts/lib/ci-names.sh, scripts/tests/ci-names.test.sh, evidence/lessons-learned/WP6-LL-001-VACUOUS-PASS.md): created stacks/00-bootstrap/tests/lz1-roles.tftest.hcl, scripts/steps/wp6-step4a.sh, scripts/steps/wp6-step4.sh;
 #   modified stacks/00-bootstrap/{main.tf,variables.tf,README.md,tests/bootstrap.tftest.hcl,tests/mg-roles.tftest.hcl},
 #   .github/workflows/terraform-ci.yml (TF_VAR_subscription_id_lz1 in plan and apply), scripts/platform-validate.sh (P25 two
 #   states, P25c), evidence/findings-register.tsv (F-044: 44 rows), docs/validation/wp6/README.md (Step 4). Deleted: none.
@@ -29,8 +29,8 @@ if [ -z "${WP6_S4_INNER:-}" ]; then
   exit "${PIPESTATUS[0]}"
 fi
 R=cyberpac38/azure-enterprise-landing-zone; BR=feat/wp6-step4-sub2-grants; BASE=87bfb22
-PKG=$(cd "$(dirname "$0")" && pwd); MODE=${1:-}; NREG=44; NAME=sub-lz-online-prod-001
-FILES=".github/workflows/terraform-ci.yml docs/validation/wp6/README.md evidence/findings-register.tsv scripts/platform-validate.sh scripts/steps/wp6-step4.sh scripts/steps/wp6-step4a.sh stacks/00-bootstrap/README.md stacks/00-bootstrap/main.tf stacks/00-bootstrap/tests/bootstrap.tftest.hcl stacks/00-bootstrap/tests/lz1-roles.tftest.hcl stacks/00-bootstrap/tests/mg-roles.tftest.hcl stacks/00-bootstrap/variables.tf"
+PKG=$(cd "$(dirname "$0")" && pwd); MODE=${1:-}; NREG=45; NAME=sub-lz-online-prod-001
+FILES=".github/workflows/terraform-ci.yml docs/validation/wp6/README.md evidence/findings-register.tsv evidence/lessons-learned/WP6-LL-001-VACUOUS-PASS.md scripts/lib/ci-names.sh scripts/platform-validate.sh scripts/tests/ci-names.test.sh scripts/steps/wp6-step4.sh scripts/steps/wp6-step4a.sh stacks/00-bootstrap/README.md stacks/00-bootstrap/main.tf stacks/00-bootstrap/tests/bootstrap.tftest.hcl stacks/00-bootstrap/tests/lz1-roles.tftest.hcl stacks/00-bootstrap/tests/mg-roles.tftest.hcl stacks/00-bootstrap/variables.tf"
 NC='No changes. Your infrastructure matches the configuration.'
 WANT3='azurerm_role_assignment.lz1["apply_lz1_contributor"]=Contributor azurerm_role_assignment.lz1["apply_lz1_rbac_admin_temporary"]=Role Based Access Control Administrator azurerm_role_assignment.lz1["plan_lz1_reader"]=Reader'
 GUIDRE='[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
@@ -83,7 +83,7 @@ watch(){ gh run watch "$1" -R $R --interval 15 --exit-status > /dev/null; local 
 val(){ # $1 platform|wp5, $2 label -> ~/wp6-s4-$1-$2.txt; returns the validator exit code
   local out="$HOME/wp6-s4-$1-$2.txt"; bash "scripts/$1-validate.sh" > "$out" 2>&1; local rc=$?
   grep -vE '^(  )?PASS' "$out" | sed 's/^/  /'
-  grep -E '^(  )?PASS  (P8 |P9 |P15a|P16 |P25|P26|W0)' "$out" | sed 's/^/  /'
+  grep -E '^(  )?PASS  (P8 |P9 |P15a|P15b|P16 |P25|P26|W0)' "$out" | sed 's/^/  /'
   echo "  $(grep -cE '^(  )?PASS' "$out") PASS lines; full output: $out"; return $rc; }
 local_checks(){
   for f in scripts/*.sh scripts/tests/*.sh scripts/steps/*.sh; do bash -n "$f" || stop "syntax: $f"; done
@@ -94,6 +94,7 @@ local_checks(){
   bash scripts/tests/step-lint.test.sh | tail -1 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "step-lint self-test"
   bash scripts/rehearsal-check.sh | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "rehearsal check"
   bash scripts/tests/rehearsal-check.test.sh | tail -1 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "rehearsal self-test"
+  bash scripts/tests/ci-names.test.sh | tail -1 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "ci-names self-test (F-045)"
   grep -qE "^# P25c " scripts/platform-validate.sh || stop "P25c header missing"
   [ "$(grep -c 'TF_VAR_subscription_id_lz1: \${{ secrets.AZURE_SUBSCRIPTION_ID_LZ1 }}' .github/workflows/terraform-ci.yml)" = 2 ] || stop "workflow: TF_VAR_subscription_id_lz1 not in both plan and apply jobs"
   tfvars
@@ -109,7 +110,7 @@ ciandval(){ # $1 PR, $2 head: CI evidence, then both validators on the branch
   f=$(mktemp)
   j=$(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name=="selftest") | .id')
   if fetchlog "$j" "$f"; then
-    for t in "PASS  register: $NREG findings (10 accepted, 26 closed, 8 planned)" "PASS  step-lint: 12 step scripts" "PASS  rehearsal: every CI-applied stack has a resolvable record"; do
+    for t in "PASS  register: $NREG findings (10 accepted, 27 closed, 8 planned)" "PASS  step-lint: 12 step scripts" "PASS  ci-names self-test: 10 pass cases, 4 failure cases caught; 6 allowed secrets round-trip; one parser" "PASS  rehearsal: every CI-applied stack has a resolvable record"; do
       grep -qF "$t" "$f" && echo "  selftest: $t" || { echo "  selftest: NOT FOUND: $t"; bad=1; }; done
   else bad=1; fi
   j=$(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name=="static (00-bootstrap)") | .id')
@@ -128,10 +129,11 @@ ciandval(){ # $1 PR, $2 head: CI evidence, then both validators on the branch
   printf 'S4_PR=%s\nS4_HEAD=%s\nS4_PR_RUN=%s\n' "$n" "$sha" "$run" > "$HOME/wp6-s4.env"
   [ $r1 = 0 ] && [ $r2 = 0 ] || stop "validator exit platform=$r1 wp5=$r2; PR #$n left open. Do not merge; paste this"
   grep -qE '^PASS  P25c F-044 no pipeline identity role' "$HOME/wp6-s4-platform-branch.txt" || stop "P25c not in the before-state on the branch"
+  grep -qE '^PASS  P15b .*positive control: all 6 allowed secrets round-trip' "$HOME/wp6-s4-platform-branch.txt" || stop "P15b count check and positive control not PASS on the branch (F-045)"
   for _ in $(seq 1 12); do ms=$(gh api "repos/$R/pulls/$n" --jq .mergeable_state); [ "$ms" != unknown ] && break; sleep 5; done
   echo "mergeable_state: $ms (expect clean)"; }
 copyfiles(){ for f in $FILES; do mkdir -p "$(dirname "$f")"; cp "$PKG/files/$f" "$f"; done
-  chmod +x scripts/steps/wp6-step4.sh scripts/steps/wp6-step4a.sh; }
+  chmod +x scripts/steps/wp6-step4.sh scripts/steps/wp6-step4a.sh scripts/tests/ci-names.test.sh; }
 
 case "$MODE" in
 pr)
@@ -194,7 +196,7 @@ update)
   copyfiles; local_checks
   git add $FILES; ch=$(git diff --cached --name-only | paste -sd' '); [ -n "$ch" ] || stop "no change to commit"
   echo "  changed: $ch"
-  git commit -q -m "fix(wp6): Step 4 package correction" -m "$TRAILER" || stop "commit failed"
+  git commit -q -m "fix(wp6): Step 4 correction: one name parser for P15b (F-045, WP6-LL-001)" -m "P15b read secret names with [A-Z_]+ and truncated AZURE_SUBSCRIPTION_ID_LZ1; it had passed vacuously in Step 3 because no workflow used the name. Shared parser scripts/lib/ci-names.sh with GitHub grammar; CI self-test (digit names, round-trip of every allowed secret, one-parser lint); P15b count check and positive control." -m "$TRAILER" || stop "commit failed"
   git push -q || stop "push failed"; sha=$(git rev-parse HEAD)
   ciandval "$S4_PR" "$sha"
   echo "STEP4_UPDATE_DONE: PR #$S4_PR at ${sha:0:7}; validators PASS on the branch. Not merged."
@@ -221,6 +223,7 @@ merge)
   printf 'S4_MERGE=%s\nS4_PUSH_RUN=%s\n' "$M" "$run" >> "$HOME/wp6-s4.env"
   echo "== 3 platform-validate.sh on main (before the apply: P25 Step 3 state)"
   val platform main || stop "platform-validate did not PASS on main. Paste this"
+  grep -qE '^PASS  P15b .*positive control: all 6 allowed secrets round-trip' "$HOME/wp6-s4-platform-main.txt" || stop "P15b (F-045) not PASS on main"
   echo "STEP4_MERGE_DONE: PR #$S4_PR merged (${M:0:7}); applies compare-only; platform-validate PASS on main. Nothing granted yet: next is apply mode."
   ;;
 apply)
