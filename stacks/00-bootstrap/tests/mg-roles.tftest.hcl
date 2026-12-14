@@ -21,6 +21,7 @@ mock_provider "azurerm" {
 
 variables {
   subscription_id       = "00000000-0000-0000-0000-000000000000"
+  subscription_id_lz1   = "00000000-0000-0000-0000-00000000000a"
   tag_owner             = "test"
   state_owner_object_id = "00000000-0000-0000-0000-000000000004"
 }

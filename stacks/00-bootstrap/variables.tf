@@ -8,6 +8,16 @@ variable "subscription_id" {
   }
 }
 
+variable "subscription_id_lz1" {
+  type        = string
+  description = "Subscription 2 (landing zone, sub-lz-online-prod-001; WP6 Step 3). Supplied via TF_VAR_subscription_id_lz1 (CI: GitHub secret AZURE_SUBSCRIPTION_ID_LZ1, ADR-0004 Amendment 1), never committed."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.subscription_id_lz1)) && lower(var.subscription_id_lz1) != lower(var.subscription_id)
+    error_message = "subscription_id_lz1 must be a GUID and must differ from subscription_id."
+  }
+}
+
 variable "location" {
   type        = string
   description = "Primary region (ADR-0002)."

@@ -7,7 +7,7 @@
 # P22 (F-028). WP6 Step 1 added P16b (F-034, F-039: register-daily liveness) and P23 (F-040: wp5 W3 snapshot).
 # WP6 Step 2 added P24 (F-029: a rehearsal record for every CI-applied stack). WP6 Step 3 added subscription 2 to the
 # identifier set (P15a six secrets, P15c/P15d scan its ID), P25 (F-041: subscription 2 before placement) and P26 (F-042:
-# billing standing).
+# billing standing). WP6 Step 4 added P25c (F-044: the pipeline grants on subscription 2, the temporary one dated).
 # READ-ONLY: az (GET, the management-group getEntities read (POST), `account list --refresh` (local profile only), preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -411,9 +411,13 @@ if [ -f scripts/rehearsal-check.sh ]; then rhl=$(bash scripts/rehearsal-check.sh
 else fail "P24 F-029 scripts/rehearsal-check.sh missing"; fi
 
 # P25 F-041 (WP6 Step 3, plan R2): subscription 2 is created under the Tenant Root group, outside every ALZ policy, until
-# Step 5 places it in mg-online. While it is there it must stay empty: 0 resources, the creator's Owner as the only role
-# (none inherited), no policy assignment of its own except Defender's SecurityCenterBuiltIn, and the 13 providers every
-# stack needs registered (resource_provider_registrations = "none"). Its parent must be the root group or mg-online.
+# Step 5 places it in mg-online. While it is there it must stay empty: 0 resources, no inherited role, no policy assignment
+# of its own except Defender's SecurityCenterBuiltIn, the 13 providers every stack needs registered
+# (resource_provider_registrations = "none"), and role assignments only in one of two states: the creator's Owner alone
+# (Step 3), or the creator's Owner plus the three WP6 Step 4 grants checked by P25c. Its parent must be root or mg-online.
+# P25c F-044 (WP6 Step 4, DP2 D): on subscription 2 itself the plan identity holds exactly Reader and the apply identity
+# exactly Contributor, plus the temporary RBAC Administrator only with the mg-alz condition and only until the F-044
+# expiry date in the register. Before the Step 4 apply (still at root) no pipeline identity holds anything there.
 REGP="Microsoft.Network Microsoft.Compute Microsoft.Storage Microsoft.Insights Microsoft.Consumption Microsoft.CostManagement Microsoft.OperationalInsights Microsoft.Security Microsoft.PolicyInsights Microsoft.GuestConfiguration Microsoft.Management Microsoft.Authorization Microsoft.Resources"
 # parent: direct reads under mg-online and the Tenant Root group, else the entities API (a read-only POST, as in 3b V3)
 p2=""; az account management-group subscription show -n mg-online -s "$SUB2" > /dev/null 2>&1 && p2=mg-online
@@ -422,17 +426,45 @@ if [ -z "$p2" ]; then p2id=$(az rest --method post --url "/providers/Microsoft.M
   case "$p2id" in "") p2=unreadable;; */"$TID") p2=root;; *) p2=${p2id##*/};; esac; fi
 p2pl=$(az provider list --subscription "$SUB2" -o json 2>/dev/null | jq -r '.[] | "\(.namespace)|\(.registrationState)"'); p2nr=""
 for n in $REGP; do grep -qix "$n|Registered" <<<"$p2pl" || p2nr="$p2nr $n"; done
-if [ "$p2" = unreadable ] || [ -z "$p2pl" ]; then open "P25 F-041 subscription 2 parent or providers not readable"
-elif [ "$p2" = root ]; then
-  p2ra=$(az role assignment list --scope "/subscriptions/$SUB2" --include-inherited -o json 2>/dev/null)
-  p2o=$(jq -r --arg me "$ME" --arg o "$OWNER" '[.[] | select(.principalId == $me and (.roleDefinitionId|endswith($o)) and (.scope|test("^/subscriptions/[^/]+$")))] | length' <<<"$p2ra" 2>/dev/null)
-  p2n=$(jq 'length' <<<"$p2ra" 2>/dev/null); p2r=$(az resource list --subscription "$SUB2" --query "length(@)" -o tsv 2>/dev/null)
-  p2pa=$(az rest --method get --url "/subscriptions/$SUB2/providers/Microsoft.Authorization/policyAssignments?api-version=2023-04-01&\$filter=atScope()" -o json 2>/dev/null | jq -r '[.value[] | select(.properties.scope|test("^/subscriptions/[^/]+$")) | .name] | sort | join(" ")' 2>/dev/null)
-  [ "$p2n" = 1 ] && [ "$p2o" = 1 ] && [ "$p2r" = 0 ] && [ "$p2pa" = SecurityCenterBuiltIn ] && [ -z "$p2nr" ] \
-    && pass "P25 F-041 subscription 2 under the Tenant Root group and empty: 0 resources, only the creator's Owner, only SecurityCenterBuiltIn, 13 providers registered" \
-    || fail "P25 F-041 subscription 2 at root: role assignments=${p2n:-?} (owner Owner=${p2o:-?}) resources=${p2r:-?} own policy assignments=[${p2pa}] unregistered=[${p2nr# }]"
-elif [ "$p2" = mg-online ]; then [ -z "$p2nr" ] && pass "P25 F-041 subscription 2 placed in mg-online; 13 providers registered" || fail "P25 F-041 subscription 2 in mg-online; unregistered=[${p2nr# }]"
-else fail "P25 F-041 subscription 2 parent=$p2 (want the root group or mg-online)"; fi
+# role assignments made on subscription 2 itself (not inherited), by principal; the mg-alz condition for comparison
+p2ra=$(az role assignment list --scope "/subscriptions/$SUB2" --include-inherited -o json 2>/dev/null)
+p2d=$(jq -c --arg s "/subscriptions/$SUB2" '[.[] | select((.scope|ascii_downcase) == ($s|ascii_downcase))]' <<<"${p2ra:-[]}" 2>/dev/null)
+p2rl(){ jq -r --arg p "$1" '[.[] | select(.principalId == $p) | .roleDefinitionId | split("/") | last] | sort | join(" ")' <<<"$p2d"; }
+p2own=$(p2rl "$ME"); p2pln=$(p2rl "$PLAN_P"); p2app=$(p2rl "$APPLY_P")
+p2oth=$(jq --arg a "$ME" --arg b "$PLAN_P" --arg c "$APPLY_P" '[.[] | select(.principalId != $a and .principalId != $b and .principalId != $c)] | length' <<<"$p2d")
+p2inh=$(( $(jq length <<<"${p2ra:-[]}") - $(jq length <<<"$p2d") ))
+nrm(){ tr -d ' \n\r\t'; }
+p2c=$(jq -r --arg p "$APPLY_P" --arg r "$RBACADM" '[.[] | select(.principalId == $p and (.roleDefinitionId|endswith($r)))][0] | "\(.conditionVersion // "")|\(.condition // "")"' <<<"$p2d")
+mgc=$(az role assignment list --scope "$MGP/mg-alz" -o json 2>/dev/null | jq -r --arg p "$APPLY_P" --arg r "$RBACADM" '[.[] | select(.principalId == $p and (.roleDefinitionId|endswith($r)) and (.scope|endswith("/mg-alz")))][0].condition // ""')
+F44X=$(awk -F'\t' '$1 == "F-044" {print $12}' "$REG")
+want_app="$(printf '%s\n' "$CONTRIB" "$RBACADM" | sort | paste -sd' ')"
+p25c=""  # empty = pass; else the reason
+if [ -z "$p2pln$p2app" ]; then [ "$p2" = root ] || p25c="no pipeline grant on subscription 2 outside the root group"
+else
+  [ "$p2pln" = "$READER" ] || p25c="$p25c plan identity roles=[$p2pln] want Reader;"
+  if [ "$p2app" = "$CONTRIB" ]; then :
+  elif [ "$p2app" = "$want_app" ]; then
+    [ "${p2c%%|*}" = 2.0 ] && [ -n "$mgc" ] && [ "$(printf '%s' "${p2c#*|}" | nrm)" = "$(printf '%s' "$mgc" | nrm)" ] || p25c="$p25c temporary RBAC Administrator condition differs from mg-alz (version ${p2c%%|*});"
+    [[ "$F44X" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$F44X" < "$TODAY" ]] || p25c="$p25c temporary RBAC Administrator past the F-044 expiry [${F44X:-missing}] (remove it: 00-bootstrap);"
+  else p25c="$p25c apply identity roles=[$p2app] want Contributor (+ temporary RBAC Administrator);"; fi
+fi
+if [ "$p2" = unreadable ] || [ -z "$p2pl" ] || [ -z "$p2ra" ]; then open "P25 F-041 subscription 2 parent, providers or role assignments not readable"; open "P25c F-044 not evaluated"
+else
+  if [ "$p2" = root ]; then
+    p2r=$(az resource list --subscription "$SUB2" --query "length(@)" -o tsv 2>/dev/null)
+    p2pa=$(az rest --method get --url "/subscriptions/$SUB2/providers/Microsoft.Authorization/policyAssignments?api-version=2023-04-01&\$filter=atScope()" -o json 2>/dev/null | jq -r '[.value[] | select(.properties.scope|test("^/subscriptions/[^/]+$")) | .name] | sort | join(" ")' 2>/dev/null)
+    p2st=$([ -z "$p2pln$p2app" ] && echo "Step 3 state: the creator's Owner alone" || echo "Step 4 state: the creator's Owner plus the pipeline grants")
+    [ "$p2own" = "$OWNER" ] && [ "$p2oth" = 0 ] && [ "$p2inh" = 0 ] && [ "$p2r" = 0 ] && [ "$p2pa" = SecurityCenterBuiltIn ] && [ -z "$p2nr" ] \
+      && pass "P25 F-041 subscription 2 under the Tenant Root group and empty: 0 resources; $p2st; only SecurityCenterBuiltIn; 13 providers registered" \
+      || fail "P25 F-041 subscription 2 at root: owner roles=[$p2own] other principals=$p2oth inherited=$p2inh resources=${p2r:-?} own policy assignments=[${p2pa}] unregistered=[${p2nr# }]"
+  elif [ "$p2" = mg-online ]; then [ -z "$p2nr" ] && pass "P25 F-041 subscription 2 placed in mg-online; 13 providers registered" || fail "P25 F-041 subscription 2 in mg-online; unregistered=[${p2nr# }]"
+  else fail "P25 F-041 subscription 2 parent=$p2 (want the root group or mg-online)"; fi
+  if [ -z "$p25c" ]; then
+    if [ -z "$p2pln$p2app" ]; then pass "P25c F-044 no pipeline identity role on subscription 2 yet (before the Step 4 apply)"
+    elif [ "$p2app" = "$CONTRIB" ]; then pass "P25c F-044 subscription 2: plan identity Reader, apply identity Contributor; no temporary grant"
+    else pass "P25c F-044 subscription 2: plan identity Reader, apply identity Contributor + temporary RBAC Administrator (mg-alz condition, expires $F44X)"; fi
+  else fail "P25c F-044 subscription 2:$p25c"; fi
+fi
 # P25b tenant subscription policy (WP6 Step 3a): subscriptions cannot be moved into or out of this directory
 tsp=$(az rest --method get --url "/providers/Microsoft.Subscription/policies/default?api-version=2021-10-01" -o json 2>/dev/null | jq -r '"\(.properties.blockSubscriptionsLeavingTenant)/\(.properties.blockSubscriptionsIntoTenant)"' 2>/dev/null)
 [ "$tsp" = true/true ] && pass "P25b tenant subscription policy blocks subscriptions leaving and entering the directory" || fail "P25b tenant subscription policy leaving/entering=[${tsp:-unreadable}] (want true/true)"
