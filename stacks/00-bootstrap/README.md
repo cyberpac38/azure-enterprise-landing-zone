@@ -25,6 +25,7 @@ Nothing is assigned at Tenant Root scope. At `mg-alz` this stack grants five rol
 | Variable | Source |
 |---|---|
 | `subscription_id` | `TF_VAR_subscription_id` (never committed) |
+| `subscription_id_lz1` | `TF_VAR_subscription_id_lz1`: subscription 2 (WP6 Step 4; CI: secret `AZURE_SUBSCRIPTION_ID_LZ1`), never committed |
 | `tag_owner` | `TF_VAR_tag_owner` |
 | Others | Defaults in `variables.tf` |
 
@@ -48,6 +49,7 @@ The stack needs three values that are never committed:
 
 ```bash
 export TF_VAR_subscription_id=$(az account show --query id -o tsv)
+export TF_VAR_subscription_id_lz1=$(az account list --all --refresh --query "[?name=='sub-lz-online-prod-001'].id | [0]" -o tsv)
 export TF_VAR_tag_owner=cyber38
 export TF_VAR_state_owner_object_id=$(az ad signed-in-user show --query id -o tsv)
 terraform plan -lock=false
@@ -68,3 +70,15 @@ terraform plan -lock=false
 | `owner_alz_reader` | owner (`state_owner_object_id`) | Reader (WP4 DP3 A: writes need time-boxed elevation) |
 
 Applying this needs User Access Administrator at `mg-alz`, so the owner applies it under GA elevation. `tests/mg-roles.tftest.hcl` asserts the scope, the roles and the condition.
+
+## Subscription 2 roles (WP6 Step 4, DP2 D)
+
+`azurerm_role_assignment.lz1` grants three roles on subscription 2 itself, which sits under the Tenant Root group until WP6 Step 5 places it in `mg-online`:
+
+| Key | Principal | Role |
+|---|---|---|
+| `plan_lz1_reader` | plan identity | Reader (S4-1 A: CI plans of this stack refresh these assignments before placement) |
+| `apply_lz1_contributor` | apply identity | Contributor (ADR-0003 D7, as on subscription 1) |
+| `apply_lz1_rbac_admin_temporary` | apply identity | Role Based Access Control Administrator with **the same condition** as `apply_alz_rbac_admin`. **Temporary** (register F-044): moving a subscription needs role-assignment write and delete on it. Removed by a 00-bootstrap change after the Step 5 move; platform-validate P25c fails it after the F-044 expiry |
+
+The owner holds Owner on subscription 2 (WP6 Step 3b), so this part needs no elevation. `tests/lz1-roles.tftest.hcl` asserts the scope, the roles, and that the condition equals the mg-alz one.

@@ -1,0 +1,47 @@
+# WP6-LL-001: A validator PASS on a member it never exercised (P15b, F-045)
+
+| | |
+|---|---|
+| **Type** | Lesson learned, register F-045 |
+| **Related** | F-015 (WP4): the positive-control lesson that already existed (P15e for the log scanner, WP5-LL-001 rule 1) but stayed local to one check and was not generalised to P15b |
+| **Raised** | 2026-12-14, WP6 Step 4 (PR #35) |
+| **Owner** | Repository owner |
+| **Severity** | Low: the defect failed closed. No secret or identifier was exposed and Azure did not change. It cost one CI round and hid a gap for two days |
+| **Status** | Closed with PR #35: the controls below are in CI and in platform-validate |
+
+## What happened
+
+In WP6 Step 3 (PR #34), `AZURE_SUBSCRIPTION_ID_LZ1` was added to platform-validate's allowed secret list (`SECRETS`), and P15b passed. P15b checks that every secret a workflow uses is on the list. It extracted names with `secrets\.[A-Z_]+`. No workflow used the new secret yet, so the parser never read it.
+
+In Step 4 (PR #35), the first workflow reference to it was read as `AZURE_SUBSCRIPTION_ID_LZ`, because the pattern has no digits. P15b failed with an "unknown secret". The change was correct; the validator was wrong.
+
+## Why it was not caught in Step 3
+
+1. **Vacuous PASS.** P15b is a subset check ("nothing outside the list"). Adding a member to the allowed list can only make it more permissive, so it passed without ever handling the new name.
+2. **Observed names, not the grammar.** The pattern was built from the names that existed since WP1 (letters and underscores). GitHub's documented grammar allows letters, digits and underscores, not starting with a digit.
+3. **A known lesson stayed local.** F-015 (WP4) gave the log scanner a positive control (P15e), and WP5-LL-001 rule 1 says a "nothing found" check needs a positive control in the same query. P15b reports "other secrets: none", which is exactly that kind of check, and it had no positive control. The rule was written down but enforced on one check only.
+4. **Review overstated the evidence.** The Step 3 tests exercised the new checks (P25, P26) with stubs. They treated the allowed-list change as data, not as new input to an existing parser, and the PR review said RESULT PASS "covered" P15b.
+
+## Lessons
+
+- **L1.** A validator PASS is not evidence about a member the check never exercised. A PASS on a subset or "nothing found" check proves only the inputs it actually read.
+- **L2.** When an expected-set constant changes, at least one positive control must exercise the new member. Where possible this happens automatically: the control iterates over the constant itself, so a future member is covered without anyone remembering.
+- **L3.** Parsers follow the documented grammar of what they parse, not the examples seen so far.
+- **L4.** One implementation per parser. A copy drifts silently. The frozen `wp4-validate.sh` keeps the old pattern and is exempt by name: it is a closed record and never reads the sixth secret.
+
+## Controls (register F-045)
+
+| | Control | Runs |
+|---|---|---|
+| Prevention | `scripts/lib/ci-names.sh`: the only parser of `secrets.`/`vars.` names, GitHub grammar `[A-Za-z_][A-Za-z0-9_]*` | used by P15b |
+| Prevention | `scripts/tests/ci-names.test.sh`: a digit-bearing name, lowercase, end of line, `)`, comments, two references on one line, words that only contain `secrets.`. It also reproduces the old truncation and catches prefix and unknown names | CI selftest, every PR and push |
+| Prevention | positive control over the whole expected set: the test reads `SECRETS` from `platform-validate.sh` and round-trips every member, so a future member is exercised automatically | CI selftest |
+| Prevention | one-parser lint: the test fails if any other script extracts these names (`wp4-validate.sh` exempt by name) | CI selftest |
+| Detection | P15b count check: `secrets.` references = whole-word exact allowed matches, same for `vars.` | every platform-validate run |
+| Detection | P15b gate-time positive control: OPEN, not PASS, if any allowed name does not round-trip | every platform-validate run |
+
+## Rule carried forward
+
+When a change adds a member to any expected-set constant (secret names, provider lists, management groups, allow-lists), the PR evidence must show a check that *used* the new member. Where that is cheap and enforceable, the check iterates over the constant. Where it is not, the step's review states which check exercised the member. "RESULT PASS" alone is not that evidence.
+
+Limits: the automated controls cover the secret and variable name sets only; for the other constants this rule is enforced by review, not by a validator. The one-parser lint matches the pattern text `secrets\.[` or `vars\.[`, so a parser written another way (for example in awk) would pass it; the P15b count check would still catch a wrong result, so the lint prevents copy-paste drift, not every drift.

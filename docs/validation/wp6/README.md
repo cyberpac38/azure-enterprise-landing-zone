@@ -88,3 +88,20 @@ Four assumptions in my script were wrong, found in turn as the owner ran it (F-0
 - P25 (F-041): while subscription 2 is under the Tenant Root group it must hold 0 resources, only the creator's Owner, no policy assignment of its own except `SecurityCenterBuiltIn`, and the 13 providers; once in `mg-online`, the providers. P25b pins the tenant subscription policy (no subscription leaves or enters the directory). F-041 closes at Step 5.
 - P26 (F-042): billing standing, as above.
 - The Step 3 scripts are committed under `scripts/steps/` (step-lint covers them).
+
+## Step 4: pipeline grants on subscription 2 (DP2 D part 1; S4-1 A, S4-2 A, S4-3 A)
+
+Owner decisions (2026-12-13): the plan identity gets Reader on subscription 2 now, so CI plans of 00-bootstrap can refresh the new assignments before placement (S4-1 A). The temporary grant's register row is `planned` with an expiry date, because register-daily fails any *accepted* row within 21 days of its dates (S4-2 A). CI gets subscription 2's ID from the secret `AZURE_SUBSCRIPTION_ID_LZ1` as `TF_VAR_subscription_id_lz1` (S4-3 A; ADR-0004 Amendment 1).
+
+Preflight `scripts/steps/wp6-step4a.sh` (read-only, 2026-12-14 12:45Z, `STEP4A_DONE`):
+
+- G1: the owner's effective actions on subscription 2 are `*` with no Authorization notActions. The list also shows `Microsoft.Authorization/elevateAccess/action`, which comes from the owner's Global Administrator directory role (the known WP7 security-review item), not from Azure RBAC.
+- G2: only the creator's Owner; no pipeline identity role.
+- G3: the apply identity's RBAC Administrator at `mg-alz` has a version 2.0 condition (893 characters) naming the 5 allow-listed roles; allow-list = the variable default = `lib/alz/policy-identity-allow-list.tsv`.
+- G4: 00-bootstrap (23 resources) plans "No changes" on `main@87bfb22` (Terraform 1.17.2, azurerm 5.15.0).
+
+Change: `stacks/00-bootstrap` adds `subscription_id_lz1` and `azurerm_role_assignment.lz1` (plan Reader, apply Contributor, apply RBAC Administrator with the mg-alz condition, temporary: register F-044, expiry 2026-12-23). `tests/lz1-roles.tftest.hcl` asserts the three roles, the scope, and that the condition equals the mg-alz one. `terraform-ci.yml` passes `TF_VAR_subscription_id_lz1` to the plan and apply jobs (stacks that do not declare it ignore it). platform-validate P25 now accepts two states while subscription 2 is at root (Owner alone, or Owner plus the Step 4 grants); P25c checks the grants exactly, the condition against mg-alz, and fails the temporary grant after the F-044 expiry.
+
+Not proven by this step: whether a conditioned RBAC Administrator satisfies the move (D-2). The Step 5 CI apply is the first proof; fallbacks are recorded in F-044.
+
+Defect found by the validator on the Step 4 PR (PR #35, first run): P15b extracted secret names with `[A-Z_]+`, so `secrets.AZURE_SUBSCRIPTION_ID_LZ1` read as `AZURE_SUBSCRIPTION_ID_LZ` and failed as an unknown secret. It went unseen in Step 3 because P15b is a subset check and no workflow used the sixth secret yet, so its PASS was vacuous for the new name. The check failed closed. At the owner's request (2026-12-14) the correction prevents the class, not only this regex: one shared parser with GitHub's grammar (`scripts/lib/ci-names.sh`), its self-test in CI (digit-bearing name, round-trip of every allowed secret, one-parser lint), and in P15b a count check and a positive control. Register F-045; lesson [WP6-LL-001](../../../evidence/lessons-learned/WP6-LL-001-VACUOUS-PASS.md).

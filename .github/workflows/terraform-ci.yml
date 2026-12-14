@@ -66,6 +66,8 @@ jobs:
         run: bash scripts/step-lint.sh && bash scripts/tests/step-lint.test.sh
       - name: Rehearsal record check and self-test (WP6 Step 2, F-029)
         run: bash scripts/rehearsal-check.sh && bash scripts/tests/rehearsal-check.test.sh
+      - name: Secret and variable name parser self-test (WP6 Step 4, F-045)
+        run: bash scripts/tests/ci-names.test.sh
 
   static:
     name: static (${{ matrix.stack }})
@@ -142,6 +144,7 @@ jobs:
       ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id_lz1: ${{ secrets.AZURE_SUBSCRIPTION_ID_LZ1 }} # subscription 2 (ADR-0004 Amendment 1; WP6 Step 4, S4-3 A)
       TF_VAR_tag_owner: ${{ vars.TAG_OWNER }}
       TF_VAR_state_owner_object_id: ${{ secrets.AZURE_STATE_OWNER_OBJECT_ID }}
     steps:
@@ -252,6 +255,7 @@ jobs:
       ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       TF_VAR_subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_subscription_id_lz1: ${{ secrets.AZURE_SUBSCRIPTION_ID_LZ1 }} # subscription 2 (ADR-0004 Amendment 1; WP6 Step 4, S4-3 A)
       TF_VAR_tag_owner: ${{ vars.TAG_OWNER }}
       TF_VAR_state_owner_object_id: ${{ secrets.AZURE_STATE_OWNER_OBJECT_ID }}
     steps:
