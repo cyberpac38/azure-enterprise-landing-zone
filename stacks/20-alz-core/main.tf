@@ -13,12 +13,22 @@ module "alz" {
   location           = var.location
   enable_telemetry   = false
 
-  # ADR-0003 D4 / WP4 DP2: the platform subscription goes in mg-management. Moving it needs management group rights
-  # on Tenant Root, so only the owner's elevated first apply (DP1 A) and a rollback ever move it.
+  # ADR-0003 D4 / WP4 DP2: the platform subscription goes in mg-management (placed by the owner's elevated first apply,
+  # DP1 A, because mg-alz did not exist yet).
+  # WP6 Step 5 (DP2 D): subscription 2 goes in mg-online. Moving a subscription needs management group write on the
+  # target group (the apply identity's Management Group Contributor at mg-alz, inherited), role-assignment write and
+  # delete on the subscription (the temporary RBAC Administrator on subscription 2, register F-044, removed after the
+  # move), and management group write on the current parent, which Microsoft waives when that parent is the Tenant Root
+  # group. Tenant Root rights are not needed. The module retries AuthorizationFailed on placement (azapi default
+  # timeout), so a refused move shows as a slow failure, not a fast one.
   subscription_placement = {
     platform = {
       subscription_id       = var.subscription_id
       management_group_name = "mg-management"
+    }
+    online = {
+      subscription_id       = var.subscription_id_lz1
+      management_group_name = "mg-online"
     }
   }
   # On destroy the module moves the subscription out before deleting mg-management. Accepted values in 0.23.0:
