@@ -133,3 +133,27 @@ Merge (`main@bb78aae`, push run 49360257497, 18:31Z): the compare passed (1 chan
 Fallback 1 (owner decision S5-3 A): the temporary RBAC Administrator on subscription 2 loses its condition, same expiry (F-044 re-scoped). `tests/lz1-roles.tftest.hcl` asserts no condition; P25c fails a conditioned grant. Then the failed apply job of run 49360257497 is re-run: same reviewed commit, same compared plan, production approval again; no new apply path.
 
 Two step-script defects in this step, recorded for the duplicated-lookup controls (F-047, next governance PR): the first pr run stopped because its subscription-parent lookup was a weaker copy of the one in 5a and P25 and printed no value; the merge run printed `D2_FAILED` because it searched the whole job log for "AuthorizationFailed" and matched the module's retry setting in the plan output, not the error (the real error was 400 BadRequest; the conclusion happened to be right, the evidence was not).
+
+### Step 5 result
+
+- Fallback 1 (PR #37, `main@669d04e`): the owner's local apply updated the temporary grant in place to no condition (re-plan "No changes"; read-back Contributor and RBAC Administrator, both unconditioned).
+- Move: the failed `apply (20-alz-core)` job of run 49360257497 was re-run on the same reviewed commit (production approval): compare 1 change, `Apply complete! Resources: 1 added`. Subscription 2's parent is `mg-online` (2026-12-14 about 20:20Z). Fallback 1 is what moved it; the conditioned design (D-2) was disproven (F-046).
+- Inheritance lag: 30 seconds after the move subscription 2 showed only 4 effective assignments (Tenant Root 3 `sys.*` + SecurityCenterBuiltIn); a few minutes later all 14. A read-back right after a management-group move must poll, not read once.
+- Read-back (2026-12-14 20:23-20:45Z, `main@669d04e`): mg-online 13, subscription 2 exactly the 14, 0 resource groups, 0 resources; platform-validate PASS (46, P25 mg-online state, P25c with the unconditioned temporary grant); wp5-validate PASS (54). Stack 20 owner re-plan 2026-12-15 12:17Z "No changes".
+- Step 5c (`wp6-step5.sh verify`, 2026-12-15 12:22Z, `STEP5C_DONE`): on subscription 2 seven validate-only probes were refused, each naming its assignment (Enforce-Allowed-Locs, Enforce-Required-Tags, Deny-Storage-http, Enforce-TLS-SSL-Q225 via its Deny-Storage-Tls member, Deny-MgmtPorts-Internet, Deny-IP-forwarding, Deny-Subnet-Without-Nsg); the positive control was accepted; nothing was created. This is preflight evidence: Azure Policy refuses these requests today. Real resources are first tested in Steps 7-8.
+- Step 5d (this PR): 00-bootstrap removes the temporary RBAC Administrator (owner local apply); P25c accepts Contributor only; P7c repeats the 5c probes on every platform-validate run from one template copy (`scripts/lib/lz-probes.sh`). F-031, F-041, F-044 closed.
+
+### Step 5 script defects
+
+Four step-script defects in Step 5, none of which changed Azure beyond what the step intended, all caught because the scripts failed closed or the owner's review read the output:
+
+1. `wp6-step5.sh` v1 looked up subscription 2's parent with a weaker copy of the lookup in 5a and P25 (two reads, no fallback, no value printed) and stopped the first pr run with no evidence.
+2. `wp6-step5.sh` merge printed `D2_FAILED` because it searched the whole job log for "AuthorizationFailed" and matched the module's retry setting in the plan output; the real error was a 400 BadRequest.
+3. `wp6-step5f1.sh` rerun/readback re-planned stack 20 without exporting its two subscription variables ("No value for required variable").
+4. A local stack-20 plan left an untracked `.alzlib/` (the alz provider's library cache), which is not in `.gitignore`.
+
+Root cause (owner, 2026-12-14): the same logic is implemented in several scripts and the copies drift. Register F-047 (planned): shared helpers (`scripts/lib/`) for the subscription-2 lookup, its parent, the elevation check and Terraform variables; a lint with a self-test that fails a copy outside the helper; error extraction from the error block only; `.alzlib/` in `.gitignore`. `scripts/lib/lz-probes.sh` (this PR) is the first such helper.
+
+### WP7 carry-forward
+
+Owner recommendation (2026-12-14, Step 4a G1): the WP7 security review decides whether Global Administrator is still needed after the project, whether `elevateAccess` is needed for normal operation, and whether the role can be removed while the project keeps working. It is not proven yet and not a control (register F-048, planned).

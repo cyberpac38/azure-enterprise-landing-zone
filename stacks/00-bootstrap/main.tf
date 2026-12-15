@@ -258,10 +258,10 @@ resource "azurerm_role_assignment" "mg" {
 # Subscription 2 (sub-lz-online-prod-001) is created by the owner (WP6 Step 3) under the Tenant Root group, outside mg-alz,
 # so no mg-alz role reaches it until Step 5 places it in mg-online. The same two standing roles as on subscription 1
 # (ADR-0003 D7): plan identity Reader (so CI plans of this stack can refresh these assignments before placement), apply
-# identity Contributor. TEMPORARY (register F-044, expiry in the register): the apply identity's RBAC Administrator on
-# subscription 2, because moving a subscription needs role-assignment write and delete on it. It carries NO condition:
-# WP6 Step 5 showed that the move's permission check does not count a conditioned grant (register F-046; fallback 1,
-# owner decision S5-3 A). Step 5 removes this entry after the move; platform-validate P25c fails it after the expiry date.
+# identity Contributor. The temporary RBAC Administrator that let the apply identity move subscription 2 into mg-online
+# (register F-044; unconditioned because the move's permission check ignores conditioned grants, F-046) was removed in
+# WP6 Step 5d; platform-validate P25c fails any RBAC Administrator on subscription 2. A future move (or the placement's
+# rollback) needs it re-added here, time-boxed, with a register row.
 locals {
   lz1_scope = "/subscriptions/${var.subscription_id_lz1}"
   lz1_role_assignments = {
@@ -276,12 +276,6 @@ locals {
       role         = "Contributor"
       condition    = null
       temporary    = false
-    }
-    apply_lz1_rbac_admin_temporary = {
-      principal_id = azurerm_user_assigned_identity.github["apply"].principal_id
-      role         = "Role Based Access Control Administrator"
-      condition    = null # F-046: a conditioned grant does not satisfy the subscription move; bounded by F-044 instead
-      temporary    = true
     }
   }
 }

@@ -26,32 +26,28 @@ variables {
   state_owner_object_id = "00000000-0000-0000-0000-000000000004"
 }
 
-run "lz1_roles_match_wp6_step5_fallback1" {
+run "lz1_roles_match_wp6_step5d" {
   command = apply # against the mock provider only
 
   assert {
-    condition     = length(azurerm_role_assignment.lz1) == 3
-    error_message = "exactly 3 role assignments on subscription 2"
+    condition     = length(azurerm_role_assignment.lz1) == 2
+    error_message = "exactly 2 role assignments on subscription 2 (the temporary RBAC Administrator was removed in WP6 Step 5d)"
   }
   assert {
     condition     = alltrue([for k, v in azurerm_role_assignment.lz1 : v.scope == "/subscriptions/${var.subscription_id_lz1}"])
     error_message = "every subscription-2 role assignment is scoped to subscription 2 itself"
   }
   assert {
-    condition     = join(",", sort([for k, v in azurerm_role_assignment.lz1 : "${k}=${v.role_definition_name}"])) == "apply_lz1_contributor=Contributor,apply_lz1_rbac_admin_temporary=Role Based Access Control Administrator,plan_lz1_reader=Reader"
-    error_message = "plan identity Reader, apply identity Contributor and the temporary RBAC Administrator, nothing else"
+    condition     = join(",", sort([for k, v in azurerm_role_assignment.lz1 : "${k}=${v.role_definition_name}"])) == "apply_lz1_contributor=Contributor,plan_lz1_reader=Reader"
+    error_message = "plan identity Reader, apply identity Contributor, nothing else"
   }
   assert {
-    condition     = alltrue([for k, v in azurerm_role_assignment.lz1 : !contains(["Owner", "User Access Administrator"], v.role_definition_name)])
-    error_message = "no Owner or User Access Administrator on subscription 2"
+    condition     = alltrue([for k, v in azurerm_role_assignment.lz1 : !contains(["Owner", "User Access Administrator", "Role Based Access Control Administrator"], v.role_definition_name)])
+    error_message = "no Owner, User Access Administrator or RBAC Administrator on subscription 2"
   }
   assert {
     condition     = alltrue([for k, v in azurerm_role_assignment.lz1 : v.condition == null])
     error_message = "no subscription-2 role carries a condition (condition_version is computed, so only condition is asserted): the move's permission check does not count a conditioned RBAC Administrator (F-046)"
-  }
-  assert {
-    condition     = azurerm_role_assignment.lz1["apply_lz1_rbac_admin_temporary"].description == "WP6 Step 4 apply_lz1_rbac_admin_temporary (DP2 D; temporary, register F-044)"
-    error_message = "the RBAC Administrator on subscription 2 is marked temporary (F-044)"
   }
   assert {
     condition     = alltrue([for k, v in azurerm_role_assignment.lz1 : v.principal_type == "ServicePrincipal"])

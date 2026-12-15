@@ -73,12 +73,11 @@ Applying this needs User Access Administrator at `mg-alz`, so the owner applies 
 
 ## Subscription 2 roles (WP6 Step 4, DP2 D)
 
-`azurerm_role_assignment.lz1` grants three roles on subscription 2 itself, which sits under the Tenant Root group until WP6 Step 5 places it in `mg-online`:
+`azurerm_role_assignment.lz1` grants two roles on subscription 2 itself (in `mg-online` since WP6 Step 5). From WP6 Step 4 to Step 5d a third, temporary, RBAC Administrator for the apply identity existed so that CI could move the subscription; it had to be unconditioned because the move's permission check ignores conditioned grants (register F-044, F-046). A future move or a rollback of the placement needs it re-added here, time-boxed, with a register row:
 
 | Key | Principal | Role |
 |---|---|---|
 | `plan_lz1_reader` | plan identity | Reader (S4-1 A: CI plans of this stack refresh these assignments before placement) |
 | `apply_lz1_contributor` | apply identity | Contributor (ADR-0003 D7, as on subscription 1) |
-| `apply_lz1_rbac_admin_temporary` | apply identity | Role Based Access Control Administrator **without a condition**. **Temporary** (register F-044): moving a subscription needs role-assignment write and delete on it, and the move's permission check does not count a conditioned grant (WP6 Step 5, F-046; the Step 4 version carried the mg-alz condition and was refused). Removed by a 00-bootstrap change after the Step 5 move; platform-validate P25c fails it after the F-044 expiry or if it carries a condition |
 
-The owner holds Owner on subscription 2 (WP6 Step 3b), so this part needs no elevation. `tests/lz1-roles.tftest.hcl` asserts the scope, the roles, that no subscription-2 role carries a condition, and that the RBAC Administrator is marked temporary.
+The owner holds Owner on subscription 2 (WP6 Step 3b), so this part needs no elevation. `tests/lz1-roles.tftest.hcl` asserts the scope, exactly these two roles, no condition, and no Owner, User Access Administrator or RBAC Administrator on subscription 2.
