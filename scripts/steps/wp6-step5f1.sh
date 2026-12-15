@@ -9,6 +9,7 @@
 #   merge  merge (CI never applies 00-bootstrap; no approval expected).
 #   apply  AZURE CHANGE: local 00-bootstrap plan on main, checked, applied from the saved plan; re-plan clean; read-back of
 #          the grant (no condition).
+#   readback (v2) read-only: resumes the rerun read-back (polls the 14 assignments up to 60 min), re-plan of stack 20, validators.
 #   rerun  AZURE CHANGE: re-runs the failed apply (20-alz-core) job of run 49360257497 (same reviewed commit and plan); YOU
 #          approve production once; then read-back (mg-online, 14 assignments, empty), local re-plan of stack 20, both
 #          validators on main.
@@ -109,6 +110,33 @@ local_checks(){
       && terraform validate -no-color > /dev/null && terraform test -no-color > "$HOME/wp6-s5f1-test.txt" 2>&1 ) || { mask < "$HOME/wp6-s5f1-test.txt" | tail -15; stop "00-bootstrap fmt/init/validate/test"; }
   echo "  00-bootstrap: fmt, validate OK; $(grep -E '^(Success|Failure)' "$HOME/wp6-s5f1-test.txt")"
   planchk "$HOME/wp6-s5f1-pr.tfplan" || { rm -f "$HOME/wp6-s5f1-pr.tfplan"; stop "local 00-bootstrap plan is not exactly the temporary grant losing its condition"; }; rm -f "$HOME/wp6-s5f1-pr.tfplan"; }
+
+readback(){
+  echo "== 2 read-back (polls up to 60 min: policy inheritance after a management-group move is not immediate)"
+  echo "  mg-online itself: $(az rest --method get --url "$MGP/mg-online/providers/Microsoft.Authorization/policyAssignments?api-version=2023-04-01&\$filter=atScope()" -o json 2>/dev/null | jq -r '.value | length') effective assignments (expect 13)"
+  for i in $(seq 1 21); do pa=$(atscope2); [ "$pa" = "$WANT14" ] && break
+    echo "  $(date -u +%H:%MZ) effective policy assignments: $(wc -w <<<"$pa") (want 14); next read in 3 min"; sleep 180; done
+  p2=$(parent2); nr=$(az resource list --subscription "$SUB2" --query "length(@)" -o tsv); ng=$(az group list --subscription "$SUB2" --query "length(@)" -o tsv)
+  echo "  subscription 2 parent=$p2; resource groups=$ng resources=$nr; effective policy assignments ($(wc -w <<<"$pa"))"
+  [ "$p2" = mg-online ] && [ "$pa" = "$WANT14" ] && [ "$nr" = 0 ] && [ "$ng" = 0 ] || stop "read-back differs: assignments [$pa]. Paste this"
+  echo "== 3 local re-plan of 20-alz-core (owner, -lock=false; expect No changes)"
+  rp=OPEN
+  if ( cd stacks/20-alz-core && tf init -input=false -no-color -reconfigure -lockfile=readonly > "$HOME/wp6-s5f1-init20.txt" 2>&1 ); then
+    ( cd stacks/20-alz-core && tf plan -lock=false -input=false -no-color -detailed-exitcode > "$HOME/wp6-s5f1-replan20.raw" 2>&1 ); rc=$?
+    mask < "$HOME/wp6-s5f1-replan20.raw" > "$HOME/wp6-s5f1-replan20.txt"; rm -f "$HOME/wp6-s5f1-replan20.raw"
+    echo "  re-plan exit=$rc: $(grep -E '^(No changes|Plan:|Error)' "$HOME/wp6-s5f1-replan20.txt" | head -3 | paste -sd' ')"
+    case $rc in 0) rp=PASS;; 2) rp=FAIL;; esac
+  else mask < "$HOME/wp6-s5f1-init20.txt" | tail -5 | sed 's/^/  /'; fi
+  [ -z "$(git status --porcelain)" ] || stop "working tree changed"
+  [ $rp != FAIL ] || stop "stack 20 has changes after the apply. Paste this"
+  echo "== 4 validators on main (about 30 minutes)"
+  val platform main; r1=$?; echo "  platform-validate exit=$r1 (expect 0)"
+  val wp5 main; r2=$?; echo "  wp5-validate exit=$r2 (expect 0)"
+  [ $r1 = 0 ] && [ $r2 = 0 ] || stop "validator exit platform=$r1 wp5=$r2. Paste this"
+  grep -qE '^PASS  P25 F-041 subscription 2 in mg-online: effective policy set = the 14' "$HOME/wp6-s5f1-platform-main.txt" || stop "P25 not in the mg-online state"
+  [ $rp = PASS ] || { echo "STEP5B_OPEN: placed and validated, but the local re-plan of stack 20 did not run (see above)."; exit 2; }
+  echo "STEP5B_DONE: subscription 2 moved into mg-online by the re-run compared apply (unconditioned temporary grant); 14 assignments; empty; re-plan clean; platform-validate and wp5-validate PASS. Next: verify probes (wp6-step5.sh verify needs ~/wp6-s5.env S5_APPLIED)."
+}
 
 case "$MODE" in
 pr)
@@ -242,28 +270,13 @@ rerun)
   grep -qF 'Plan on main matches the reviewed PR plan (1 change(s))' "$f" && grep -qF 'Apply complete! Resources: 1 added, 0 changed, 0 destroyed.' "$f" || { rm -f "$f"; stop "apply log does not show compare 1 + 1 added"; }; rm -f "$f"
   printf 'F1_MOVED=%s\n' "$(date -u +%FT%TZ)" >> "$ENVF"
   printf 'S5_APPLIED=%s\n' "$(date -u +%FT%TZ)" >> "$HOME/wp6-s5.env"  # lets wp6-step5.sh verify (5c) run
-  echo "== 2 read-back"
-  sleep 30
-  p2=$(parent2); pa=$(atscope2); nr=$(az resource list --subscription "$SUB2" --query "length(@)" -o tsv); ng=$(az group list --subscription "$SUB2" --query "length(@)" -o tsv)
-  echo "  subscription 2 parent=$p2; resource groups=$ng resources=$nr; effective policy assignments ($(wc -w <<<"$pa"))"
-  [ "$p2" = mg-online ] && [ "$pa" = "$WANT14" ] && [ "$nr" = 0 ] && [ "$ng" = 0 ] || stop "read-back differs: assignments [$pa]. Paste this"
-  echo "== 3 local re-plan of 20-alz-core (owner, -lock=false; expect No changes)"
-  rp=OPEN
-  if ( cd stacks/20-alz-core && tf init -input=false -no-color -reconfigure -lockfile=readonly > "$HOME/wp6-s5f1-init20.txt" 2>&1 ); then
-    ( cd stacks/20-alz-core && tf plan -lock=false -input=false -no-color -detailed-exitcode > "$HOME/wp6-s5f1-replan20.raw" 2>&1 ); rc=$?
-    mask < "$HOME/wp6-s5f1-replan20.raw" > "$HOME/wp6-s5f1-replan20.txt"; rm -f "$HOME/wp6-s5f1-replan20.raw"
-    echo "  re-plan exit=$rc: $(grep -E '^(No changes|Plan:|Error)' "$HOME/wp6-s5f1-replan20.txt" | head -3 | paste -sd' ')"
-    case $rc in 0) rp=PASS;; 2) rp=FAIL;; esac
-  else mask < "$HOME/wp6-s5f1-init20.txt" | tail -5 | sed 's/^/  /'; fi
-  [ -z "$(git status --porcelain)" ] || stop "working tree changed"
-  [ $rp != FAIL ] || stop "stack 20 has changes after the apply. Paste this"
-  echo "== 4 validators on main (about 30 minutes)"
-  val platform main; r1=$?; echo "  platform-validate exit=$r1 (expect 0)"
-  val wp5 main; r2=$?; echo "  wp5-validate exit=$r2 (expect 0)"
-  [ $r1 = 0 ] && [ $r2 = 0 ] || stop "validator exit platform=$r1 wp5=$r2. Paste this"
-  grep -qE '^PASS  P25 F-041 subscription 2 in mg-online: effective policy set = the 14' "$HOME/wp6-s5f1-platform-main.txt" || stop "P25 not in the mg-online state"
-  [ $rp = PASS ] || { echo "STEP5B_OPEN: placed and validated, but the local re-plan of stack 20 did not run (see above)."; exit 2; }
-  echo "STEP5B_DONE: subscription 2 moved into mg-online by the re-run compared apply (unconditioned temporary grant); 14 assignments; empty; re-plan clean; platform-validate and wp5-validate PASS. Next: verify probes (wp6-step5.sh verify needs ~/wp6-s5.env S5_APPLIED)."
+  readback
   ;;
-*) stop "usage: bash wp6-step5f1.sh pr|merge|apply|rerun";;
+readback)
+  echo "== 0 preconditions (v2: resumes after a rerun whose read-back stopped)"
+  [ -f "$ENVF" ] || stop "$ENVF missing"; . "$ENVF"; [ -n "${F1_MOVED:-}" ] || stop "rerun has not moved subscription 2"
+  pre; onmain
+  readback
+  ;;
+*) stop "usage: bash wp6-step5f1.sh pr|merge|apply|rerun|readback";;
 esac

@@ -11,7 +11,8 @@
 # moved P15b to the shared name parser scripts/lib/ci-names.sh with a count check and a positive control (F-045). WP6 Step 5
 # tightened P25 to the mg-online state only (14 named policy assignments, roles, 0 resources); fallback 1 made P25c
 # require the temporary RBAC Administrator without a condition (F-046). Step 5d: P25c Contributor only; P7c repeats the
-# landing-zone deny probes on subscription 2 (scripts/lib/lz-probes.sh).
+# landing-zone deny probes on subscription 2 (scripts/lib/lz-probes.sh). F-047: shared Azure lookups from
+# scripts/lib/az-lookups.sh (retried reads; P1 and P2 report an unreadable value OPEN instead of FAIL).
 # READ-ONLY: az (GET, the management-group getEntities read (POST), `account list --refresh` (local profile only), preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -36,6 +37,11 @@ EMAIL='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
 PHONE='\+[0-9][0-9 ().-]{8,18}[0-9]'
 TODAY=$(date -u +%F)
 az(){ timeout 120 az "$@" < /dev/null; }
+# Shared Azure lookups (F-047): retried reads; "unreadable" is reported OPEN, never as a value. scripts/lookup-lint.sh
+# fails a copy of these lookups anywhere else.
+[ -f scripts/lib/az-lookups.sh ] || { echo "OPEN  scripts/lib/az-lookups.sh missing (run from the repository root)"; exit 2; }
+# shellcheck source=lib/az-lookups.sh
+. scripts/lib/az-lookups.sh
 TMPE=$(mktemp); trap 'rm -f "$TMPE"' EXIT
 ghj(){ local out i; for i in 1 2 3; do  # REST GET with retries; prints the gh error on failure (WP3 D-10)
     out=$(gh api "$1" 2>"$TMPE") && jq -e . <<<"$out" > /dev/null 2>&1 && { echo "$out"; return 0; }; sleep $((i*3)); done
@@ -59,16 +65,17 @@ for v in FIX_AT PURGE_DONE_AT; do
 echo "Platform validator  $(date -u +%FT%TZ)  $(git rev-parse --short HEAD) $(git branch --show-current)"
 SUB=$(az account show --query id -o tsv); TID=$(az account show --query tenantId -o tsv); ME=$(az ad signed-in-user show --query id -o tsv)
 [ -n "$SUB" ] && [ -n "$TID" ] && [ -n "$ME" ] || { echo "OPEN  not signed in to Azure (or Graph unreachable)"; exit 2; }
-perm=$(az rest --method get --url "$MGP/mg-alz/providers/Microsoft.Authorization/permissions?api-version=2022-04-01" -o json 2>/dev/null)
-if jq -e '[.value[].actions[]] | any(. == "*" or . == "Microsoft.Authorization/*" or . == "Microsoft.Authorization/roleAssignments/write")' <<<"$perm" > /dev/null 2>&1; then
-  echo "OPEN  elevation is on (roleAssignments/write at mg-alz): turn it off, az account clear && az login"; exit 2; fi
+case $(lz_elevation_state) in
+  off) ;;
+  on) echo "OPEN  elevation is on (roleAssignments/write at mg-alz): turn it off, az account clear && az login"; exit 2;;
+  *) echo "OPEN  cannot read the signed-in user's permissions at mg-alz (elevation state unknown)"; exit 2;; esac
 idj(){ az identity show -g $STATE_RG -n "$1" -o json 2>/dev/null; }
 PLAN_J=$(idj id-github-plan-prod-eus2-001); APPLY_J=$(idj id-github-apply-prod-eus2-001)
 PLAN_P=$(jq -r '.principalId // empty' <<<"$PLAN_J"); APPLY_P=$(jq -r '.principalId // empty' <<<"$APPLY_J")
 [ -n "$PLAN_P" ] && [ -n "$APPLY_P" ] || { echo "OPEN  cannot read the plan/apply identities"; exit 2; }
 # Subscription 2 (ADR-0004 Amendment 1): exactly one subscription with LZ1_NAME. --refresh: az resolves subscription URLs
 # through the local profile, which does not know a subscription created after the last login (WP6 Step 3b).
-SUB2=$(az account list --all --refresh -o json 2>/dev/null | jq -r --arg n "$LZ1_NAME" '[.[] | select(.name == $n)] | if length == 1 then .[0].id else empty end')
+SUB2=$(lz_sub_by_name "$LZ1_NAME")
 [ -n "$SUB2" ] || { echo "OPEN  subscription 2 ($LZ1_NAME) not found exactly once"; exit 2; }
 # Identifier values for the exposure scans (V15): tenant, both subscriptions, owner object, both identities' client and object IDs.
 IDF=$(mktemp); trap 'rm -f "$TMPE" "$IDF"' EXIT
@@ -93,18 +100,23 @@ bad0=""; for kv in "Owner:$OWNER" "Contributor:$CONTRIB" "User Access Administra
 
 # P1 management group hierarchy (exact IDs and parents; mg-alz directly under Tenant Root; nothing extra)
 bad=""
+unr=""  # groups whose parent could not be read after retries (F-047: OPEN, not a wrong parent)
 for pr in mg-alz:$TID mg-platform:mg-alz mg-landingzones:mg-alz mg-sandbox:mg-alz mg-decommissioned:mg-alz mg-security:mg-platform \
           mg-management:mg-platform mg-connectivity:mg-platform mg-identity:mg-platform mg-corp:mg-landingzones mg-online:mg-landingzones; do
-  m=${pr%%:*}; want=${pr#*:}; got=$(az account management-group show -n "$m" -o json 2>/dev/null | jq -r '.details.parent.name // "missing"')
-  [ "$got" = "$want" ] || bad="$bad $m(parent=$([ "$got" = "$TID" ] && echo TenantRoot || echo "$got"))"; done
-all=$(az account management-group list -o json 2>/dev/null | jq -r --arg t "$TID" '[.[] | select(.name != $t) | .name] | sort | join(" ")')
+  m=${pr%%:*}; want=${pr#*:}; got=$(lz_mg_parent "$m")
+  if [ "$got" = unreadable ]; then unr="$unr $m"
+  elif [ "$got" != "$want" ]; then bad="$bad $m(parent=$([ "$got" = "$TID" ] && echo TenantRoot || echo "$got"))"; fi; done
+all=$(lz_mg_names "$TID") || all=unreadable
 want=$(tr ' ' '\n' <<<"$MGS" | sort | paste -sd' ')
-[ -z "$bad" ] && [ "$all" = "$want" ] && pass "P1 11 management groups, exact parents, mg-alz under Tenant Root, nothing extra" \
-  || fail "P1 hierarchy: wrong parents [${bad# }]; groups [$all] want [$want]"
+if [ -n "$bad" ] || { [ "$all" != unreadable ] && [ "$all" != "$want" ]; }; then fail "P1 hierarchy: wrong parents [${bad# }]; groups [$all] want [$want]"
+elif [ -n "$unr" ] || [ "$all" = unreadable ]; then open "P1 hierarchy not readable after $LZ_RETRIES attempts: parents of [${unr# }]; group list=[$all]"
+else pass "P1 11 management groups, exact parents, mg-alz under Tenant Root, nothing extra"; fi
 
 # P2 platform subscription placement
-az account management-group subscription show -n mg-management -s "$SUB" > /dev/null 2>&1 \
-  && pass "P2 platform subscription is in mg-management" || fail "P2 platform subscription is not in mg-management"
+case $(lz_sub_parent "$SUB" "$TID" mg-management) in
+  mg-management) pass "P2 platform subscription is in mg-management";;
+  unreadable) open "P2 platform subscription's management group not readable";;
+  *) fail "P2 platform subscription is not in mg-management";; esac
 
 # P3 policy assignments per MG = lib/alz/expected-assignments.tsv; enforcement Default; README lists every TSV row
 PA=$(for m in $MGS; do az policy assignment list --scope "$MGP/$m" -o json 2>/dev/null | jq -c --arg s "$MGP/$m" --arg m "$m" \
@@ -433,11 +445,8 @@ else fail "P24 F-029 scripts/rehearsal-check.sh missing"; fi
 # and the apply identity exactly Contributor (ADR-0003 D7, as on subscription 1). The temporary RBAC Administrator that
 # moved subscription 2 (unconditioned after F-046) was removed in Step 5d; any RBAC Administrator there now fails.
 REGP="Microsoft.Network Microsoft.Compute Microsoft.Storage Microsoft.Insights Microsoft.Consumption Microsoft.CostManagement Microsoft.OperationalInsights Microsoft.Security Microsoft.PolicyInsights Microsoft.GuestConfiguration Microsoft.Management Microsoft.Authorization Microsoft.Resources"
-# parent: direct reads under mg-online and the Tenant Root group, else the entities API (a read-only POST, as in 3b V3)
-p2=""; az account management-group subscription show -n mg-online -s "$SUB2" > /dev/null 2>&1 && p2=mg-online
-[ -z "$p2" ] && az account management-group subscription show -n "$TID" -s "$SUB2" > /dev/null 2>&1 && p2=root
-if [ -z "$p2" ]; then p2id=$(az rest --method post --url "/providers/Microsoft.Management/getEntities?api-version=2021-04-01" -o json 2>/dev/null | jq -r --arg s "$SUB2" '.value[]? | select(.name == $s) | .properties.parent.id // empty' 2>/dev/null)
-  case "$p2id" in "") p2=unreadable;; */"$TID") p2=root;; *) p2=${p2id##*/};; esac; fi
+# parent: lz_sub_parent (direct reads under the Tenant Root group and mg-online, else the entities API, retried)
+p2=$(lz_sub_parent "$SUB2" "$TID" mg-online)
 p2pl=$(az provider list --subscription "$SUB2" -o json 2>/dev/null | jq -r '.[] | "\(.namespace)|\(.registrationState)"'); p2nr=""
 for n in $REGP; do grep -qix "$n|Registered" <<<"$p2pl" || p2nr="$p2nr $n"; done
 # role assignments made on subscription 2 itself (not inherited), by principal
