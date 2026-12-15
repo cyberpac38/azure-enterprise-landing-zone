@@ -1,0 +1,5 @@
+kind	type	name	resource_group	step
+rg	-	NetworkWatcherRG	-	WP6 Step 6
+res	Microsoft.Network/networkWatchers	NetworkWatcher_eastus2	NetworkWatcherRG	WP6 Step 6
+budget	-	budget-lz-online-prod-001	-	WP6 Step 6
+diag	-	diag-activitylog-to-law-mgmt	-	WP6 Step 6

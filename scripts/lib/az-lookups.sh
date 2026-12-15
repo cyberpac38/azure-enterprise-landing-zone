@@ -72,3 +72,60 @@ lz_tfvars(){
 # named AuthorizationFailed and a whole-log search reported a refusal that had a different cause).
 lz_tf_errors(){
   awk '/Error: /{p=1; n=0} p{print; n++} p && (/╵/ || /^[0-9TZ:.-]+ *}$/ || n >= 60){p=0}' "$1" | sed -E 's/^[0-9]{4}-[0-9T:.Z-]+ //'; }
+
+# ---- WP6 Step 6 (subscription 2 inventory and objects; drafted for the Step 6a preflight, used by P25/P25d-f/P19b/P27) ----
+LZ_COST_SLEEP=${LZ_COST_SLEEP:-60}  # Cost Management throttles (429) for about a minute
+
+# lz_get URL: GET through az rest, retried; JSON on stdout; return 1 if unreadable.
+lz_get(){ lz_read az rest --method get --url "$1" -o json; }
+
+# lz_inventory SUB: one line per resource group ("rg|<name>") and per resource ("res|<type, lower case>|<name>|<group>"),
+# sorted; return 1 if either list is unreadable. An empty subscription prints nothing and returns 0.
+lz_inventory(){ local g r
+  g=$(lz_read az group list --subscription "$1" -o json) && jq -e 'type == "array"' <<<"$g" > /dev/null 2>&1 || return 1
+  r=$(lz_read az resource list --subscription "$1" -o json) && jq -e 'type == "array"' <<<"$r" > /dev/null 2>&1 || return 1
+  { jq -r '.[] | "rg|\(.name)"' <<<"$g"; jq -r '.[] | "res|\(.type | ascii_downcase)|\(.name)|\(.resourceGroup)"' <<<"$r"; } | LC_ALL=C sort; }
+
+# lz_untagged SUB "KEY..." : names of resource groups and resources that lack any of the tag keys; return 1 if unreadable.
+lz_untagged(){ local g r k
+  k=$(jq -Rc 'split(" ") | map(select(length > 0))' <<<"$2")
+  g=$(lz_read az group list --subscription "$1" -o json) || return 1
+  r=$(lz_read az resource list --subscription "$1" -o json) || return 1
+  jq -r --argjson k "$k" '.[] | select((.tags // {}) as $t | [$k[] as $x | $t | has($x)] | all | not) | .name' <<<"$g"$'\n'"$r" | LC_ALL=C sort; }
+
+# lz_budgets SUB: one line per budget on the subscription: "name|amount|timeGrain|notifications|roles|emails", where
+# notifications = count, roles = the union of contact roles (sorted, comma), emails = how many addresses (never the
+# addresses); return 1 if unreadable.
+lz_budgets(){ local j
+  j=$(lz_get "/subscriptions/$1/providers/Microsoft.Consumption/budgets?api-version=2023-05-01") && jq -e '.value | type == "array"' <<<"$j" > /dev/null 2>&1 || return 1
+  jq -r '.value[] | .properties as $p | ($p.notifications // {} | [.[]]) as $n
+    | "\(.name)|\($p.amount)|\($p.timeGrain)|\($n | length)|\([$n[].contactRoles[]?] | unique | join(","))|\([$n[].contactEmails[]?] | unique | length)"' <<<"$j" | LC_ALL=C sort; }
+
+# lz_sub_diag SUB: one line per subscription diagnostic setting: "name|<workspace ID, lower case>|<enabled categories, sorted,
+# comma>"; return 1 if unreadable. Callers compare the workspace ID, never print it.
+lz_sub_diag(){ local j
+  j=$(lz_get "/subscriptions/$1/providers/Microsoft.Insights/diagnosticSettings?api-version=2021-05-01-preview") && jq -e '.value | type == "array"' <<<"$j" > /dev/null 2>&1 || return 1
+  jq -r '.value[] | "\(.name)|\(.properties.workspaceId // "" | ascii_downcase)|\([.properties.logs[]? | select(.enabled) | .category] | sort | join(","))"' <<<"$j" | LC_ALL=C sort; }
+
+# lz_sec_contacts SUB: number of Defender security contacts on the subscription; return 1 if unreadable.
+lz_sec_contacts(){ local j
+  j=$(lz_get "/subscriptions/$1/providers/Microsoft.Security/securityContacts?api-version=2023-12-01-preview") && jq -e '.value | type == "array"' <<<"$j" > /dev/null 2>&1 || return 1
+  jq '.value | length' <<<"$j"; }
+
+# lz_billing_mtd: month-to-date actual cost of the whole billing account (every subscription): "<amount> <currency>";
+# return 1 if unreadable, with the cause class on stderr ("lz_billing_mtd: throttled|<ErrorCode>|no-mca-account|unreadable";
+# never an ID). Throttling (429) is retried with growing waits (LZ_COST_SLEEP, 2x, 3x: Cost Management throttles per
+# scope for minutes, WP6 Step 0b and 6a); any other refusal stops at once. Billing IDs stay inside this function.
+lz_billing_mtd(){ local ba body i out e cause=unreadable
+  ba=$(lz_get "/providers/Microsoft.Billing/billingAccounts?api-version=2020-05-01" | jq -r '[.value[]? | select(.properties.agreementType == "MicrosoftCustomerAgreement")] | if length == 1 then .[0].name else empty end' 2>/dev/null)
+  [ -n "$ba" ] || { echo "lz_billing_mtd: no-mca-account" >&2; return 1; }
+  body='{"type":"ActualCost","timeframe":"MonthToDate","dataset":{"granularity":"None","aggregation":{"c":{"name":"Cost","function":"Sum"}}}}'
+  e=$(mktemp)
+  for ((i = 1; i <= LZ_RETRIES; i++)); do
+    if out=$(az rest --method post --url "/providers/Microsoft.Billing/billingAccounts/$ba/providers/Microsoft.CostManagement/query?api-version=2023-11-01" --body "$body" -o json 2> "$e") \
+      && jq -e '.properties.rows | type == "array"' <<<"$out" > /dev/null 2>&1; then
+      rm -f "$e"; jq -r '(.properties.rows[0] // [0, "USD"]) | "\(.[0]) \(.[1])"' <<<"$out"; return 0; fi
+    if grep -qiE '429|too ?many ?requests' "$e"; then cause=throttled
+    else cause=$(grep -oE '\(([A-Za-z]+)\)' "$e" | head -1 | tr -d '()'); cause=${cause:-unreadable}; break; fi
+    [ "$i" -lt "$LZ_RETRIES" ] && sleep $((LZ_COST_SLEEP * i)); done
+  rm -f "$e"; echo "lz_billing_mtd: $cause" >&2; return 1; }

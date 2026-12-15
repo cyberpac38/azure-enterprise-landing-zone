@@ -19,7 +19,16 @@ RULES=(
   'account list --all|lz_sub_by_name'
   'TF_VAR_|lz_tfvars'
   'AuthorizationFailed|lz_tf_errors'
+  'providers/Microsoft.Consumption/budgets|lz_budgets'
+  'providers/Microsoft.Insights/diagnosticSettings|lz_sub_diag'
+  'providers/Microsoft.Security/securityContacts|lz_sec_contacts'
+  'group list --subscription|lz_inventory'
+  'resource list --subscription|lz_inventory'
 )
+# The three REST rules match the URL form (providers/...) so an action name in a role check (wp6-step6a.sh A4) is not a copy.
+# No rule for the billing-account cost query (lz_billing_mtd): P13 reads subscription 1's Defender cost with a different,
+# subscription-scope query, which a text rule could not tell apart. The helper's unit test covers lz_billing_mtd.
+# The exempt list is closed (WP6 Step 6 plan §6): the self-test fails if it ever holds more than 21 names.
 EXEMPT="scripts/wp1-validate.sh scripts/wp2-validate.sh scripts/wp3-validate.sh scripts/wp4-validate.sh scripts/wp5-validate.sh
 scripts/steps/wp6-step0.sh scripts/steps/wp6-step0b.sh scripts/steps/wp6-step0c.sh scripts/steps/wp6-step1.sh scripts/steps/wp6-step2.sh
 scripts/steps/wp6-step2r.sh scripts/steps/wp6-step3a.sh scripts/steps/wp6-step3b-diag.sh scripts/steps/wp6-step3b.sh scripts/steps/wp6-step3c.sh
