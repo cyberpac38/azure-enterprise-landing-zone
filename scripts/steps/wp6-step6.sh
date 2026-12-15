@@ -10,6 +10,9 @@
 #          skipped); state still absent afterwards. Outcome table (plan §3): message -> F024_PROVEN; init succeeded -> STOP
 #          (security finding: a read-only identity created or found state); another failure -> STOP with the error blocks;
 #          message missing -> STOP (fix the CI message in this PR, S6-5 A). Not merged.
+#   update (v2) after a pr run that stopped on the matcher defect below: commits this corrected script to the PR branch
+#          (the record must be the script that ran), pushes, and judges the NEW run by the same outcome table. The state is
+#          still absent, so the new run is a second live F-024 test.
 #   init   AZURE CHANGE (state only): owner `terraform init -lockfile=readonly` writes the empty stack-40 state blob; state
 #          preflight PASS, state empty; `gh run rerun --failed`; plan (40-landing-zones) green, reviewed plan = exactly the
 #          4 creates; negative control: platform-validate on the branch FAILS exactly P19b P25 P25d P25e (P25 missing
@@ -33,6 +36,9 @@
 # Security: the plan identity stays read-only on state (this step proves it live); the apply identity uses Contributor on
 #   subscription 2 only; the budget notifies the Owner role, no address in code or state (F-005, F-036); IDs stay in
 #   variables; every output line masked for GUIDs, emails and phones at the outermost pipe (F-026, F-035).
+# v2: v1 searched the job log for the workflow command "::error::F-024 ..."; the runner logs that command as
+#   "##[error]F-024 ...", so run 49643402510 printed the message (with the stack name expanded) and v1 still stopped. v2
+#   matches the rendered form only (the script listing in the log shows the unexpanded ${STACK}, never the stack name).
 set -uo pipefail
 if [ -z "${WP6_S6_INNER:-}" ]; then
   WP6_S6_INNER=1 bash "$0" "$@" < /dev/null 2>&1 \
@@ -114,6 +120,39 @@ local_checks(){
   git diff --quiet -- stacks/$S/.terraform.lock.hcl 2>/dev/null || stop "init changed the lock file"
   l=$(preflight40); echo "  $l"; grep -q "^FAIL  state preflight: $S(no state" <<<"$l" || stop "stack 40 state must not exist yet (F-024 negative test needs it absent)"; }
 
+f024eval(){ # $1 run, $2 watch exit: the outcome table of plan §3 on a PR run whose stack-40 plan ran without state
+  local run=$1 wrc=$2 pl st se pc ci si sp f l t
+  echo "  run exit=$wrc (expect non-zero)"
+  pl=$(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("plan (")) | .name] | sort | join(" ")')
+  echo "  plan jobs: [$pl]"; [ "$pl" = "plan ($S)" ] || stop "plan jobs are not exactly $S; PR #$S6_PR left open"
+  st=$(jobconc "$run" "static ($S)"); se=$(jobconc "$run" selftest); pc=$(jobconc "$run" "plan ($S)"); ci=$(jobconc "$run" ci-result)
+  si=$(stepconc "$run" "plan ($S)" init); sp=$(stepconc "$run" "plan ($S)" "plan (read-only, no state lock)")
+  echo "  static=$st selftest=$se plan=$pc (init=$si, plan step=$sp) ci-result=$ci"
+  [ "$st" = success ] && [ "$se" = success ] || stop "static or selftest did not pass (static=$st selftest=$se): fix before the F-024 test counts; PR #$S6_PR left open"
+  f=$(mktemp); fetchlog "$(jobid "$run" selftest)" "$f" || stop "cannot read the selftest log"
+  for t in "PASS  register: $NREG findings (10 accepted, 32 closed, 6 planned)" "PASS  step-lint: 19 step scripts" "PASS  lookup-lint: 16 scripts, 13 rules" \
+    "PASS  lookup-lint self-test: 13 rules" "PASS  az-lookups self-test: 45 cases"; do
+    grep -qF "$t" "$f" && echo "  selftest: $t" || { rm -f "$f"; stop "selftest line not found: $t"; }; done
+  fetchlog "$(jobid "$run" "static ($S)")" "$f" && grep -qE 'Success! 1 passed, 0 failed' "$f" && echo "  static ($S): terraform test 1 passed" || { rm -f "$f"; stop "static ($S) test line not found"; }
+  fetchlog "$(jobid "$run" "plan ($S)")" "$f" || { rm -f "$f"; stop "cannot read the plan ($S) log"; }
+  # outcome table (plan §3); only the F-024 row continues
+  if [ "$pc" = success ] || [ "$si" = success ]; then rm -f "$f"
+    stop "SECURITY: init succeeded for the read-only plan identity on a stack with no state. Do not re-run or merge; PR #$S6_PR left open. Paste this"; fi
+  l=$(preflight40); echo "  after the run: $l"
+  grep -q "^FAIL  state preflight: $S(no state" <<<"$l" || { rm -f "$f"; stop "SECURITY: state for $S exists after the plan run (only the owner may create it). PR #$S6_PR left open. Paste this"; }
+  if [ "$si" = failure ] && [ "$sp" = skipped ] && grep -qF "##[error]$F024" "$f"; then
+    grep -oF "$F024" "$f" | head -1 | sed 's/^/  log: /'
+    grep -qF 'The specified blob does not exist' "$f" && echo "  log: init names the missing blob (404)"
+    rm -f "$f"
+  elif [ "$si" = failure ]; then
+    echo "  error blocks of plan ($S):"; lz_tf_errors "$f" | mask | head -40 | sed 's/^/    /'; rm -f "$f"
+    stop "init failed WITHOUT the F-024 message: S6-5 A, fix the CI message in this PR (new package). PR #$S6_PR left open"
+  else rm -f "$f"; stop "plan ($S) failed elsewhere (init=$si, plan step=$sp). PR #$S6_PR left open. Paste this"; fi
+  [ "$ci" = failure ] || stop "ci-result=$ci (expect failure while the plan fails)"
+  printf 'S6_F024_PROVEN=%s\n' "$run" >> "$ENVF"
+  echo "F024_PROVEN: run $run, plan ($S) failed at init with the F-024 message; plan step skipped; state still absent."
+}
+
 case "$MODE" in
 pr)
   echo "== 0 preconditions"
@@ -169,40 +208,40 @@ MD
 )
   url=$(gh pr create -R $R --base main --head $BR --title "feat(wp6): Step 6: stack 40 part 1 in subscription 2; P25 inventory, P25d-f, P19b, P27" --body "$BODY")
   n=${url##*/}; [[ "$n" =~ ^[0-9]+$ ]] || stop "PR not created ($url)"; echo "PR #$n $url"
-  printf 'S6_PR=%s\nS6_HEAD=%s\n' "$n" "$sha" > "$ENVF"
+  printf 'S6_PR=%s\nS6_HEAD=%s\n' "$n" "$sha" > "$ENVF"; S6_PR=$n
   echo "== 3 CI on ${sha:0:7}: the F-024 negative test (the run is expected to FAIL)"
   run=$(runof "$sha" pull_request terraform-ci.yml); [ -n "$run" ] || stop "no terraform-ci run; PR #$n left open"
   echo "terraform-ci run=$run"; printf 'S6_PR_RUN=%s\n' "$run" >> "$ENVF"
-  watch "$run"; wrc=$?; echo "  run exit=$wrc (expect non-zero)"
-  pl=$(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '[.jobs[] | select(.name | startswith("plan (")) | .name] | sort | join(" ")')
-  echo "  plan jobs: [$pl]"; [ "$pl" = "plan ($S)" ] || stop "plan jobs are not exactly $S; PR #$n left open"
-  st=$(jobconc "$run" "static ($S)"); se=$(jobconc "$run" selftest); pc=$(jobconc "$run" "plan ($S)"); ci=$(jobconc "$run" ci-result)
-  si=$(stepconc "$run" "plan ($S)" init); sp=$(stepconc "$run" "plan ($S)" "plan (read-only, no state lock)")
-  echo "  static=$st selftest=$se plan=$pc (init=$si, plan step=$sp) ci-result=$ci"
-  [ "$st" = success ] && [ "$se" = success ] || stop "static or selftest did not pass (static=$st selftest=$se): fix before the F-024 test counts; PR #$n left open"
-  f=$(mktemp); fetchlog "$(jobid "$run" selftest)" "$f" || stop "cannot read the selftest log"
-  for t in "PASS  register: $NREG findings (10 accepted, 32 closed, 6 planned)" "PASS  step-lint: 19 step scripts" "PASS  lookup-lint: 16 scripts, 13 rules" \
-    "PASS  lookup-lint self-test: 13 rules" "PASS  az-lookups self-test: 45 cases"; do
-    grep -qF "$t" "$f" && echo "  selftest: $t" || { rm -f "$f"; stop "selftest line not found: $t"; }; done
-  fetchlog "$(jobid "$run" "static ($S)")" "$f" && grep -qE 'Success! 1 passed, 0 failed' "$f" && echo "  static ($S): terraform test 1 passed" || { rm -f "$f"; stop "static ($S) test line not found"; }
-  fetchlog "$(jobid "$run" "plan ($S)")" "$f" || { rm -f "$f"; stop "cannot read the plan ($S) log"; }
-  # outcome table (plan §3); only the F-024 row continues
-  if [ "$pc" = success ] || [ "$si" = success ]; then rm -f "$f"
-    stop "SECURITY: init succeeded for the read-only plan identity on a stack with no state. Do not re-run or merge; PR #$n left open. Paste this"; fi
-  l=$(preflight40); echo "  after the run: $l"
-  grep -q "^FAIL  state preflight: $S(no state" <<<"$l" || { rm -f "$f"; stop "SECURITY: state for $S exists after the plan run (only the owner may create it). PR #$n left open. Paste this"; }
-  if [ "$si" = failure ] && [ "$sp" = skipped ] && grep -qF "::error::$F024" "$f"; then
-    grep -oF "$F024" "$f" | head -1 | sed 's/^/  log: /'
-    grep -qF 'The specified blob does not exist' "$f" && echo "  log: init names the missing blob (404)"
-    rm -f "$f"
-  elif [ "$si" = failure ]; then
-    echo "  error blocks of plan ($S):"; lz_tf_errors "$f" | mask | head -40 | sed 's/^/    /'; rm -f "$f"
-    stop "init failed WITHOUT the F-024 message: S6-5 A, fix the CI message in this PR (new package). PR #$n left open"
-  else rm -f "$f"; stop "plan ($S) failed elsewhere (init=$si, plan step=$sp). PR #$n left open. Paste this"; fi
-  [ "$ci" = failure ] || stop "ci-result=$ci (expect failure while the plan fails)"
-  printf 'S6_F024_PROVEN=%s\n' "$run" >> "$ENVF"
-  echo "F024_PROVEN: run $run, plan ($S) failed at init with the F-024 message; plan step skipped; state still absent."
+  watch "$run"; wrc=$?
+  f024eval "$run" "$wrc"
   echo "STEP6_PR_DONE: PR #$n; only $S selected; static + selftest pass; F-024 message proven live. Not merged. Next: init mode."
+  ;;
+update)
+  echo "== 0 preconditions"
+  (cd "$PKG/files" && sha256sum -c --quiet ../files.sha256) || stop "package files do not match files.sha256"
+  cmp -s "$PKG/wp6-step6.sh" "$PKG/files/scripts/steps/wp6-step6.sh" || stop "package script differs from its repository copy"
+  [ -f "$ENVF" ] || stop "$ENVF missing"; . "$ENVF"; [ -n "${S6_PR_RUN:-}" ] && [ -z "${S6_F024_PROVEN:-}" ] && [ -z "${S6_RUN1:-}" ] || stop "pr not run, update already run, or F-024 already proven"
+  git switch -q $BR || stop "cannot switch to $BR"
+  [ "$(git rev-parse HEAD)" = "$S6_HEAD" ] && [ "$(git rev-parse origin/$BR)" = "$S6_HEAD" ] || stop "branch is not at the PR head $S6_HEAD"
+  pre
+  p=$(gh api "repos/$R/pulls/$S6_PR"); [ "$(jq -r .state <<<"$p")" = open ] && [ "$(jq -r .head.sha <<<"$p")" = "$S6_HEAD" ] || stop "PR #$S6_PR not open at $S6_HEAD"
+  echo "== 1 files (only the step script may differ), local checks"
+  copyfiles; helpers
+  ch=$(git status --porcelain | paste -sd' '); echo "  changed: $ch"; [ "$ch" = " M scripts/steps/wp6-step6.sh" ] || stop "unexpected changes: $ch"
+  local_checks
+  echo "== 2 commit, push"
+  git add scripts/steps/wp6-step6.sh
+  git commit -q -m "fix(wp6): Step 6 script v2: match the F-024 message as the runner logs it" \
+    -m "Run 49643402510 printed '##[error]F-024: 40-landing-zones has no state yet' (the plan identity was refused the state lock, 403, and the blob was missing, 404), but v1 searched for the workflow-command form '::error::F-024' and stopped. v2 matches the rendered form. This push starts a second stack-40 plan without state: a second live F-024 test." \
+    -m "$TRAILER" || stop "commit failed"
+  git log --oneline -1; git push -q origin $BR || stop "push failed"; sha=$(git rev-parse HEAD)
+  printf 'S6_RUN1=%s\nS6_HEAD=%s\n' "$S6_PR_RUN" "$sha" >> "$ENVF"; S6_HEAD=$sha
+  echo "== 3 CI on ${sha:0:7}: the F-024 negative test again (expected to FAIL)"
+  run=$(runof "$sha" pull_request terraform-ci.yml); [ -n "$run" ] || stop "no terraform-ci run; PR #$S6_PR left open"
+  echo "terraform-ci run=$run"; printf 'S6_PR_RUN=%s\n' "$run" >> "$ENVF"
+  watch "$run"; wrc=$?
+  f024eval "$run" "$wrc"
+  echo "STEP6_PR_DONE: PR #$S6_PR at ${sha:0:7}; only $S selected; static + selftest pass; F-024 message proven live (runs $S6_RUN1 and $run). Not merged. Next: init mode."
   ;;
 init)
   echo "== 0 preconditions"
@@ -312,5 +351,5 @@ merge)
   printf 'S6_DONE=%s\n' "$(date -u +%FT%TZ)" >> "$ENVF"
   echo "STEP6_DONE: PR #$S6_PR merged (${S6_MERGE:0:7}); CI applied the reviewed 4 creates; subscription 2 = inventory, tagged; budget, activity log, no contact read back; re-plan clean; platform-validate (P25, P25d, P25e, P25f, P19b, P27) and wp5-validate PASS on main."
   ;;
-*) stop "usage: bash wp6-step6.sh pr|init|merge";;
+*) stop "usage: bash wp6-step6.sh pr|update|init|merge";;
 esac
