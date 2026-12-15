@@ -24,3 +24,5 @@ terraform.rc
 Thumbs.db
 # Unredacted evidence stays local
 docs/validation/raw/
+# alz provider library cache left by local plans of stacks/20-alz-core (WP6 Step 5, F-047)
+**/.alzlib/

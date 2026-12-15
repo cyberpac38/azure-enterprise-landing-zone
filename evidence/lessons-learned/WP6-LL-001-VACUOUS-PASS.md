@@ -7,7 +7,7 @@
 | **Raised** | 2026-12-14, WP6 Step 4 (PR #35) |
 | **Owner** | Repository owner |
 | **Severity** | Low: the defect failed closed. No secret or identifier was exposed and Azure did not change. It cost one CI round and hid a gap for two days |
-| **Status** | Closed with PR #35: the controls below are in CI and in platform-validate |
+| **Status** | Closed with PR #35: the controls below are in CI and in platform-validate. Amendment 1 (WP6 Step 5, F-047) closed with the F-047 controls PR |
 
 ## What happened
 
@@ -45,3 +45,25 @@ In Step 4 (PR #35), the first workflow reference to it was read as `AZURE_SUBSCR
 When a change adds a member to any expected-set constant (secret names, provider lists, management groups, allow-lists), the PR evidence must show a check that *used* the new member. Where that is cheap and enforceable, the check iterates over the constant. Where it is not, the step's review states which check exercised the member. "RESULT PASS" alone is not that evidence.
 
 Limits: the automated controls cover the secret and variable name sets only; for the other constants this rule is enforced by review, not by a validator. The one-parser lint matches the pattern text `secrets\.[` or `vars\.[`, so a parser written another way (for example in awk) would pass it; the P15b count check would still catch a wrong result, so the lint prevents copy-paste drift, not every drift.
+
+## Amendment 1 (WP6 Step 5, register F-047): one implementation per Azure lookup
+
+L4 said "one implementation per parser" and enforced it for one parser. Step 5 showed the same drift in the Azure lookups that every step script copied from the last one:
+
+| # | Where | Copy that drifted | Effect |
+|---|---|---|---|
+| 1 | `wp6-step5.sh` pr v1 | subscription-2 parent: two reads, no fallback, value not printed | stopped the first pr run with no evidence |
+| 2 | `wp6-step5.sh` merge | refusal detected by searching the whole job log for `AuthorizationFailed` | matched the module's retry list in plan text; the real error was a 400 BadRequest |
+| 3 | `wp6-step5f1.sh` rerun and readback | stack 20 re-plan without the subscription variables | "No value for required variable"; owner re-planned by hand |
+| 4 | local stack 20 plans | `.alzlib/` provider cache not ignored | untracked directory after every local plan |
+| 5 | `wp6-step5d.sh` pr v1 | plan check read a stored empty condition `""` as a value | stopped before commit; plan was correct |
+| 6 | `platform-validate.sh` P1 | a failed management-group read printed as `parent=` (wrong parent) | negative control failed on P1 once; re-run passed |
+| 7 | every copy of the elevation check | an unreadable permission list counted as "elevation off" | fail-open, never observed |
+
+None changed Azure beyond what the step intended; each failed closed except 7, which was latent.
+
+- **L5.** One implementation per Azure lookup. The subscription by name, its parent, a management group's parent, the elevation state, the Terraform variables and the extraction of Terraform errors live in `scripts/lib/az-lookups.sh`; `scripts/lookup-lint.sh` fails a copy in any script that is not a closed record.
+- **L6.** A read that fails is not a value. A lookup retries, then answers `unreadable`; the caller reports OPEN. Comparing an empty read with an expected value turns a transient read error into a wrong FAIL (6) or, worse, a PASS (7).
+- **L7.** Search error text only inside the error block. Plan output and module configuration contain the same words.
+
+Controls (F-047): `scripts/lib/az-lookups.sh`; `scripts/tests/az-lookups.test.sh` (26 cases with a stubbed az, including each defect above that a function can repeat; a mutated copy of the old P1 read fails it); `scripts/lookup-lint.sh` and `scripts/tests/lookup-lint.test.sh` (every rule planted in a new script, exemptions, and the 4 real Step 5 copies found when exemptions are lifted), all in CI selftest; platform-validate P1, P2 and P25 use the helpers. Limits: the lint is a text check (a copy spelled another way passes); closed step scripts and frozen validators keep their copies, exempt by name; the plan-check defect (5) is specific to one script and is covered by the rule, not by a helper.

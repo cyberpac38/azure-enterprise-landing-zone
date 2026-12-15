@@ -157,3 +157,18 @@ Root cause (owner, 2026-12-14): the same logic is implemented in several scripts
 ### WP7 carry-forward
 
 Owner recommendation (2026-12-14, Step 4a G1): the WP7 security review decides whether Global Administrator is still needed after the project, whether `elevateAccess` is needed for normal operation, and whether the role can be removed while the project keeps working. It is not proven yet and not a control (register F-048, planned).
+
+### Step 5e: F-047 controls (owner decision 2026-12-15: before stack 40)
+
+The Step 5 script defects above, plus two found while closing them (P1 printed a failed read as a wrong parent in the Step 5d negative control; every copy of the elevation check read an unreadable permission list as "off"), are closed by one set of shared lookups and a lint, recorded in [WP6-LL-001 Amendment 1](../../../evidence/lessons-learned/WP6-LL-001-VACUOUS-PASS.md):
+
+| Control | What it does |
+|---|---|
+| `scripts/lib/az-lookups.sh` | subscription by name, subscription parent, management-group parent and list, elevation state, Terraform variables, Terraform error blocks; reads retried; an unreadable value is `unreadable`, reported OPEN |
+| `scripts/tests/az-lookups.test.sh` | 26 cases with a stubbed az; replays the Step 5 defects a function can repeat |
+| `scripts/lookup-lint.sh` + `scripts/tests/lookup-lint.test.sh` | fails a copy of any of 8 lookup texts outside the helper; closed records exempt by name; self-test plants every rule and finds the 4 real Step 5 copies with exemptions lifted |
+| `platform-validate.sh` | preconditions, P1, P2, P25 use the helpers; P1 and P2 report an unreadable read OPEN |
+| CI selftest | runs the lint, its self-test and the helper test on every PR and push |
+| `.gitignore` | `**/.alzlib/` |
+
+`scripts/steps/wp6-step5f1.sh` is replaced by the v2 that ran (adds `readback`), so the record matches what ran. After a management-group move, effective policy assignments appeared after a few minutes (4 of 14 at 30 seconds): a read-back must poll; this stays a rule for later moves, not a helper.
