@@ -10,7 +10,8 @@
 # billing standing). WP6 Step 4 added P25c (F-044: the pipeline grants on subscription 2, the temporary one dated) and
 # moved P15b to the shared name parser scripts/lib/ci-names.sh with a count check and a positive control (F-045). WP6 Step 5
 # tightened P25 to the mg-online state only (14 named policy assignments, roles, 0 resources); fallback 1 made P25c
-# require the temporary RBAC Administrator without a condition (F-046).
+# require the temporary RBAC Administrator without a condition (F-046). Step 5d: P25c Contributor only; P7c repeats the
+# landing-zone deny probes on subscription 2 (scripts/lib/lz-probes.sh).
 # READ-ONLY: az (GET, the management-group getEntities read (POST), `account list --refresh` (local profile only), preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
 # Carried lessons: no set -e, every check tests and prints every condition it used (WP3 D-7, D-10); az has stdin closed
@@ -428,9 +429,9 @@ else fail "P24 F-029 scripts/rehearsal-check.sh missing"; fi
 # resource groups and 0 resources until stack 40 (WP6 Step 6 extends this check, F-038). Inherited role assignments are
 # governed at their management-group scope (P4 policy identities, P8-P10 pipeline and owner) and only counted here. Before Step 5 the check also accepted the root
 # group; that branch passed on a weaker mg-online test (providers only), the same class as F-045.
-# P25c F-044 (WP6 Step 4, DP2 D; fallback 1 after WP6 Step 5, F-046): on subscription 2 itself the plan identity holds
-# exactly Reader and the apply identity exactly Contributor, plus the temporary RBAC Administrator WITHOUT a condition
-# (a conditioned one cannot move a subscription, F-046) and only until the F-044 expiry date in the register. Before the Step 4 apply (still at root) no pipeline identity holds anything there.
+# P25c F-044 (WP6 Step 4, DP2 D; closed in WP6 Step 5d): on subscription 2 itself the plan identity holds exactly Reader
+# and the apply identity exactly Contributor (ADR-0003 D7, as on subscription 1). The temporary RBAC Administrator that
+# moved subscription 2 (unconditioned after F-046) was removed in Step 5d; any RBAC Administrator there now fails.
 REGP="Microsoft.Network Microsoft.Compute Microsoft.Storage Microsoft.Insights Microsoft.Consumption Microsoft.CostManagement Microsoft.OperationalInsights Microsoft.Security Microsoft.PolicyInsights Microsoft.GuestConfiguration Microsoft.Management Microsoft.Authorization Microsoft.Resources"
 # parent: direct reads under mg-online and the Tenant Root group, else the entities API (a read-only POST, as in 3b V3)
 p2=""; az account management-group subscription show -n mg-online -s "$SUB2" > /dev/null 2>&1 && p2=mg-online
@@ -439,26 +440,16 @@ if [ -z "$p2" ]; then p2id=$(az rest --method post --url "/providers/Microsoft.M
   case "$p2id" in "") p2=unreadable;; */"$TID") p2=root;; *) p2=${p2id##*/};; esac; fi
 p2pl=$(az provider list --subscription "$SUB2" -o json 2>/dev/null | jq -r '.[] | "\(.namespace)|\(.registrationState)"'); p2nr=""
 for n in $REGP; do grep -qix "$n|Registered" <<<"$p2pl" || p2nr="$p2nr $n"; done
-# role assignments made on subscription 2 itself (not inherited), by principal; the mg-alz condition for comparison
+# role assignments made on subscription 2 itself (not inherited), by principal
 p2ra=$(az role assignment list --scope "/subscriptions/$SUB2" --include-inherited -o json 2>/dev/null)
 p2d=$(jq -c --arg s "/subscriptions/$SUB2" '[.[] | select((.scope|ascii_downcase) == ($s|ascii_downcase))]' <<<"${p2ra:-[]}" 2>/dev/null)
 p2rl(){ jq -r --arg p "$1" '[.[] | select(.principalId == $p) | .roleDefinitionId | split("/") | last] | sort | join(" ")' <<<"$p2d"; }
 p2own=$(p2rl "$ME"); p2pln=$(p2rl "$PLAN_P"); p2app=$(p2rl "$APPLY_P")
 p2oth=$(jq --arg a "$ME" --arg b "$PLAN_P" --arg c "$APPLY_P" '[.[] | select(.principalId != $a and .principalId != $b and .principalId != $c)] | length' <<<"$p2d")
 p2inh=$(( $(jq length <<<"${p2ra:-[]}") - $(jq length <<<"$p2d") ))
-p2c=$(jq -r --arg p "$APPLY_P" --arg r "$RBACADM" '[.[] | select(.principalId == $p and (.roleDefinitionId|endswith($r)))][0] | "\(.conditionVersion // "")|\(.condition // "")"' <<<"$p2d")
-F44X=$(awk -F'\t' '$1 == "F-044" {print $12}' "$REG")
-want_app="$(printf '%s\n' "$CONTRIB" "$RBACADM" | sort | paste -sd' ')"
 p25c=""  # empty = pass; else the reason
-if [ -z "$p2pln$p2app" ]; then [ "$p2" = root ] || p25c="no pipeline grant on subscription 2 outside the root group"
-else
-  [ "$p2pln" = "$READER" ] || p25c="$p25c plan identity roles=[$p2pln] want Reader;"
-  if [ "$p2app" = "$CONTRIB" ]; then :
-  elif [ "$p2app" = "$want_app" ]; then
-    [ "$p2c" = "|" ] || p25c="$p25c temporary RBAC Administrator carries a condition (version ${p2c%%|*}): a conditioned grant cannot move a subscription (F-046 fallback 1 needs none);"
-    [[ "$F44X" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$F44X" < "$TODAY" ]] || p25c="$p25c temporary RBAC Administrator past the F-044 expiry [${F44X:-missing}] (remove it: 00-bootstrap);"
-  else p25c="$p25c apply identity roles=[$p2app] want Contributor (+ temporary RBAC Administrator);"; fi
-fi
+[ "$p2pln" = "$READER" ] || p25c="$p25c plan identity roles=[$p2pln] want Reader;"
+[ "$p2app" = "$CONTRIB" ] || p25c="$p25c apply identity roles=[$p2app] want Contributor only (the temporary RBAC Administrator was removed in WP6 Step 5d; F-044 closed);"
 if [ "$p2" = unreadable ] || [ -z "$p2pl" ] || [ -z "$p2ra" ]; then open "P25 F-041 subscription 2 parent, providers or role assignments not readable"; open "P25c F-044 not evaluated"
 else
   p2r=$(az resource list --subscription "$SUB2" --query "length(@)" -o tsv 2>/dev/null)
@@ -469,15 +460,29 @@ else
   elif [ "$p2own" = "$OWNER" ] && [ "$p2oth" = 0 ] && [ "$p2pa" = "$P25W" ] && [ -z "$p2nr" ] && [ "$p2r" = 0 ] && [ "$p2g" = 0 ]; then
     pass "P25 F-041 subscription 2 in mg-online: effective policy set = the 14 named assignments; own roles = creator's Owner + pipeline grants (P25c); 13 providers registered; 0 resource groups, 0 resources; $p2inh inherited role assignments (governed at MG scope: P4, P8-P10)"
   else fail "P25 F-041 subscription 2 in mg-online: owner roles=[$p2own] other principals=$p2oth resource groups=${p2g:-?} resources=${p2r:-?} unregistered=[${p2nr# }] effective policy set differs from the 14 by [$(diff <(tr ' ' '\n' <<<"$P25W") <(tr ' ' '\n' <<<"$p2pa") | grep '^[<>]' | paste -sd' ')]"; fi
-  if [ -z "$p25c" ]; then
-    if [ -z "$p2pln$p2app" ]; then pass "P25c F-044 no pipeline identity role on subscription 2 yet (before the Step 4 apply)"
-    elif [ "$p2app" = "$CONTRIB" ]; then pass "P25c F-044 subscription 2: plan identity Reader, apply identity Contributor; no temporary grant"
-    else pass "P25c F-044 subscription 2: plan identity Reader, apply identity Contributor + temporary unconditioned RBAC Administrator (F-046 fallback 1, expires $F44X)"; fi
+  if [ -z "$p25c" ]; then pass "P25c F-044 subscription 2: plan identity Reader, apply identity Contributor only; no RBAC Administrator"
   else fail "P25c F-044 subscription 2:$p25c"; fi
 fi
 # P25b tenant subscription policy (WP6 Step 3a): subscriptions cannot be moved into or out of this directory
 tsp=$(az rest --method get --url "/providers/Microsoft.Subscription/policies/default?api-version=2021-10-01" -o json 2>/dev/null | jq -r '"\(.properties.blockSubscriptionsLeavingTenant)/\(.properties.blockSubscriptionsIntoTenant)"' 2>/dev/null)
 [ "$tsp" = true/true ] && pass "P25b tenant subscription policy blocks subscriptions leaving and entering the directory" || fail "P25b tenant subscription policy leaving/entering=[${tsp:-unreadable}] (want true/true)"
+
+# P7c F-041 (WP6 Step 5c, plan §3): the landing-zone denies apply on subscription 2. Seven validate-only probes must each be
+# refused naming their assignment, the positive control (tagged eastus2 RG with a compliant NSG, VNet, NIC and storage
+# account) must be accepted, and nothing may exist afterwards. One template copy: scripts/lib/lz-probes.sh.
+if [ -z "$SUB2" ] || [ ! -f scripts/lib/lz-probes.sh ]; then open "P7c subscription 2 or scripts/lib/lz-probes.sh not available"
+else . scripts/lib/lz-probes.sh; T=$(mktemp -d)
+  if ! lz_probe_write "$T"; then rm -rf "$T"; fail "P7c probe templates are not valid JSON"
+  else pv7(){ az deployment sub validate --subscription "$SUB2" -n "platform-p7c-$1" -l eastus2 -f "$T/$1.json" -o json 2>&1; }
+    p7bad=""; p7n=0
+    while IFS='|' read -r pn pa pl; do p7n=$((p7n+1)); o7=$(pv7 "$pn"); r7=$?
+      [ $r7 != 0 ] && grep -q RequestDisallowedByPolicy <<<"$o7" && grep -q -- "$pa" <<<"$o7" || p7bad="$p7bad $pn(not refused by $pa, rc=$r7)"; done <<<"$LZ_PROBES"
+    o7=$(pv7 ctl); r7=$?; [ $r7 = 0 ] || p7bad="$p7bad positive-control(rc=$r7: $(grep -oE '"policyAssignmentName": *"[^"]+"' <<<"$o7" | sort -u | paste -sd' '))"
+    rm -rf "$T"
+    p7x=$(az group exists -n "$LZ_PROBE_RG" --subscription "$SUB2" 2>/dev/null)
+    [ "$p7x" = false ] || p7bad="$p7bad probe-group-exists=${p7x:-unreadable}"
+    [ -z "$p7bad" ] && pass "P7c F-041 subscription 2: $p7n landing-zone denies refused, each naming its assignment; positive control accepted; nothing created" \
+      || fail "P7c F-041 subscription 2:$p7bad"; fi; fi
 
 # P26 F-042 (WP6 Step 3b): billing standing. An overdue invoice put subscription 1 in PastDue for 3 days; Azure refused
 # subscription 2 (NoAzurePlanFound) and an unpaid subscription can be disabled. No invoice may be OverDue and every billing
