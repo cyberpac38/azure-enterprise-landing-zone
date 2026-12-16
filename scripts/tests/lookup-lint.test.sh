@@ -11,6 +11,9 @@ chk(){ # $1 label, $2 want pass|fail, $3 root, [$4 env assignment]
 tree(){ rm -rf "$T/r"; mkdir -p "$T/r/scripts/lib" "$T/r/scripts/steps"; cp scripts/lib/az-lookups.sh "$T/r/scripts/lib/"
   printf '#!/usr/bin/env bash\n. scripts/lib/az-lookups.sh\nx=$(lz_sub_parent "$S" "$T" mg-online)\n' > "$T/r/scripts/steps/wp6-new.sh"; }
 chk "real repository passes" pass .
+# the exempt list is closed: it may shrink, never grow (WP6 Step 6 plan §6)
+ne=$(sed -n '/^EXEMPT="/,/"$/p' scripts/lookup-lint.sh | tr -d '"' | sed 's/^EXEMPT=//' | tr ' ' '\n' | grep -c '^scripts/')
+[ "$ne" -ge 1 ] && [ "$ne" -le 21 ] && echo "ok    exempt list closed: $ne names (cap 21)" || { echo "FAIL  exempt list holds $ne names (cap 21, never grows)"; bad=1; }
 tree; chk "a new step script that calls the helpers passes" pass "$T/r"
 mapfile -t RULES < <(sed -n "/^RULES=(/,/^)/p" scripts/lookup-lint.sh | grep -oE "^  '[^']+'" | tr -d "' " )
 [ "${#RULES[@]}" -ge 8 ] || { echo "FAIL  could read only ${#RULES[@]} rules from the lint"; exit 1; }
@@ -28,5 +31,5 @@ mkdir -p "$T/empty"; chk "nothing to scan refused" fail "$T/empty"
 out=$(LOOKUP_LINT_NO_EXEMPT=1 bash scripts/lookup-lint.sh 2>&1)
 for f in wp6-step5.sh wp6-step5a.sh wp6-step5d.sh wp6-step5f1.sh; do
   grep -qF "scripts/steps/$f:[management-group subscription show" <<<"$out" && echo "ok    real copy found: $f" || { echo "FAIL  real copy not found: $f"; bad=1; }; done
-[ $bad = 0 ] && echo "PASS  lookup-lint self-test: $nf rules each refused in a new script and allowed in the helper; exemptions, comments and 4 real Step 5 copies checked" \
+[ $bad = 0 ] && echo "PASS  lookup-lint self-test: $nf rules each refused in a new script and allowed in the helper; exemptions, comments and 4 real Step 5 copies checked; exempt list <= 21" \
   || { echo "FAIL  lookup-lint self-test"; exit 1; }

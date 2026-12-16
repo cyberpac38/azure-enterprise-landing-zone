@@ -11,7 +11,8 @@
 # moved P15b to the shared name parser scripts/lib/ci-names.sh with a count check and a positive control (F-045). WP6 Step 5
 # tightened P25 to the mg-online state only (14 named policy assignments, roles, 0 resources); fallback 1 made P25c
 # require the temporary RBAC Administrator without a condition (F-046). Step 5d: P25c Contributor only; P7c repeats the
-# landing-zone deny probes on subscription 2 (scripts/lib/lz-probes.sh). F-047: shared Azure lookups from
+# landing-zone deny probes on subscription 2 (scripts/lib/lz-probes.sh). Step 6: P25 checks subscription 2 against
+# docs/validation/wp6/sub2-inventory.tsv; P25d/e/f, P19b, P27 (stack 40 part 1). F-047: shared Azure lookups from
 # scripts/lib/az-lookups.sh (retried reads; P1 and P2 report an unreadable value OPEN instead of FAIL).
 # READ-ONLY: az (GET, the management-group getEntities read (POST), `account list --refresh` (local profile only), preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
@@ -437,8 +438,10 @@ else fail "P24 F-029 scripts/rehearsal-check.sh missing"; fi
 # fails. In mg-online: the effective policy set at the subscription is exactly the 14 named assignments (Tenant Root 3
 # sys.*, mg-alz 5, mg-landingzones 5, mg-online 0, plus Defender's SecurityCenterBuiltIn on the subscription); role
 # assignments made on the subscription itself are the creator's Owner plus the pipeline grants that P25c judges, and no
-# other principal; the 13 providers every stack needs are registered (resource_provider_registrations = "none"); 0
-# resource groups and 0 resources until stack 40 (WP6 Step 6 extends this check, F-038). Inherited role assignments are
+# other principal; the 13 providers every stack needs are registered (resource_provider_registrations = "none"); the
+# resource groups and resources are exactly the rg/res rows of docs/validation/wp6/sub2-inventory.tsv, both ways (missing
+# or extra fails: an auto-created watcher, console drift, another pipeline), each with the six ADR-0002 tags (WP6 Step 6,
+# S6-2 A; before Step 6 the check required 0 of each). Inherited role assignments are
 # governed at their management-group scope (P4 policy identities, P8-P10 pipeline and owner) and only counted here. Before Step 5 the check also accepted the root
 # group; that branch passed on a weaker mg-online test (providers only), the same class as F-045.
 # P25c F-044 (WP6 Step 4, DP2 D; closed in WP6 Step 5d): on subscription 2 itself the plan identity holds exactly Reader
@@ -461,20 +464,71 @@ p25c=""  # empty = pass; else the reason
 [ "$p2app" = "$CONTRIB" ] || p25c="$p25c apply identity roles=[$p2app] want Contributor only (the temporary RBAC Administrator was removed in WP6 Step 5d; F-044 closed);"
 if [ "$p2" = unreadable ] || [ -z "$p2pl" ] || [ -z "$p2ra" ]; then open "P25 F-041 subscription 2 parent, providers or role assignments not readable"; open "P25c F-044 not evaluated"
 else
-  p2r=$(az resource list --subscription "$SUB2" --query "length(@)" -o tsv 2>/dev/null)
-  p2g=$(az group list --subscription "$SUB2" --query "length(@)" -o tsv 2>/dev/null)
+  # expected inventory (S6-2 A): rg rows -> "rg|<name>", res rows -> "res|<type, lower case>|<name>|<group, lower case>"
+  # (ARM may return a resource's group name in another case than the group itself; names are case-insensitive)
+  p2want=$(awk -F'\t' 'NR > 1 && $1 == "rg" {print "rg|" $3} NR > 1 && $1 == "res" {print "res|" tolower($2) "|" $3 "|" tolower($4)}' docs/validation/wp6/sub2-inventory.tsv 2>/dev/null | LC_ALL=C sort)
+  p2inv=$(lz_inventory "$SUB2" | awk -F'|' -v OFS='|' '$1 == "res" {$4 = tolower($4)} {print}' | LC_ALL=C sort; exit "${PIPESTATUS[0]}") || p2inv=UNREADABLE
+  p2un=$(lz_untagged "$SUB2" "owner environment workload cost-center managed-by repository") || p2un=UNREADABLE
+  p2miss=$(comm -23 <(echo "$p2want") <(echo "$p2inv") | grep . | paste -sd' '); p2xtra=$(comm -13 <(echo "$p2want") <(echo "$p2inv") | grep . | paste -sd' ')
+  p2nr2=$(grep -c '^r' <<<"$p2want")
   p2pa=$(az rest --method get --url "/subscriptions/$SUB2/providers/Microsoft.Authorization/policyAssignments?api-version=2023-04-01&\$filter=atScope()" -o json 2>/dev/null | jq -r '[.value[].name] | sort | join(" ")' 2>/dev/null)
   P25W=$(printf '%s\n' Audit-ResourceRGLocation Deny-Classic-Resources Deny-IP-forwarding Deny-MgmtPorts-Internet Deny-Storage-http Deny-Subnet-Without-Nsg Deny-UnmanagedDisk Enforce-Allowed-Locs Enforce-Required-Tags Enforce-TLS-SSL-Q225 SecurityCenterBuiltIn sys.blockwesteurope sys.mfa-delete sys.mfa-write | sort | paste -sd' ')
   if [ "$p2" != mg-online ]; then fail "P25 F-041 subscription 2 parent=$p2 (want mg-online: WP6 Step 5 placement)"
-  elif [ "$p2own" = "$OWNER" ] && [ "$p2oth" = 0 ] && [ "$p2pa" = "$P25W" ] && [ -z "$p2nr" ] && [ "$p2r" = 0 ] && [ "$p2g" = 0 ]; then
-    pass "P25 F-041 subscription 2 in mg-online: effective policy set = the 14 named assignments; own roles = creator's Owner + pipeline grants (P25c); 13 providers registered; 0 resource groups, 0 resources; $p2inh inherited role assignments (governed at MG scope: P4, P8-P10)"
-  else fail "P25 F-041 subscription 2 in mg-online: owner roles=[$p2own] other principals=$p2oth resource groups=${p2g:-?} resources=${p2r:-?} unregistered=[${p2nr# }] effective policy set differs from the 14 by [$(diff <(tr ' ' '\n' <<<"$P25W") <(tr ' ' '\n' <<<"$p2pa") | grep '^[<>]' | paste -sd' ')]"; fi
+  elif [ "$p2inv" = UNREADABLE ] || [ "$p2un" = UNREADABLE ] || [ -z "$p2want" ]; then open "P25 F-041 subscription 2 inventory, tags or docs/validation/wp6/sub2-inventory.tsv not readable"
+  elif [ "$p2own" = "$OWNER" ] && [ "$p2oth" = 0 ] && [ "$p2pa" = "$P25W" ] && [ -z "$p2nr" ] && [ -z "$p2miss$p2xtra" ] && [ -z "$p2un" ]; then
+    pass "P25 F-041 subscription 2 in mg-online: effective policy set = the 14 named assignments; own roles = creator's Owner + pipeline grants (P25c); 13 providers registered; resource groups and resources = sub2-inventory.tsv ($p2nr2 rows, exact both ways, six tags); $p2inh inherited role assignments (governed at MG scope: P4, P8-P10)"
+  else fail "P25 F-041 subscription 2 in mg-online: owner roles=[$p2own] other principals=$p2oth inventory missing=[$p2miss] extra=[$p2xtra] untagged=[$(paste -sd' ' <<<"$p2un")] unregistered=[${p2nr# }] effective policy set differs from the 14 by [$(diff <(tr ' ' '\n' <<<"$P25W") <(tr ' ' '\n' <<<"$p2pa") | grep '^[<>]' | paste -sd' ')]"; fi
   if [ -z "$p25c" ]; then pass "P25c F-044 subscription 2: plan identity Reader, apply identity Contributor only; no RBAC Administrator"
   else fail "P25c F-044 subscription 2:$p25c"; fi
 fi
 # P25b tenant subscription policy (WP6 Step 3a): subscriptions cannot be moved into or out of this directory
 tsp=$(az rest --method get --url "/providers/Microsoft.Subscription/policies/default?api-version=2021-10-01" -o json 2>/dev/null | jq -r '"\(.properties.blockSubscriptionsLeavingTenant)/\(.properties.blockSubscriptionsIntoTenant)"' 2>/dev/null)
 [ "$tsp" = true/true ] && pass "P25b tenant subscription policy blocks subscriptions leaving and entering the directory" || fail "P25b tenant subscription policy leaving/entering=[${tsp:-unreadable}] (want true/true)"
+
+# WP6 Step 6 (S6-1..S6-6 A; registers F-030, F-036, F-037, F-038 part): subscription 2's non-resource objects and cost.
+# P25d F-030: exactly one budget on subscription 2, the one sub2-inventory.tsv names: US$10, monthly, 4 alerts, recipients
+#   the Owner role only, 0 email addresses (counted, never printed).
+# P25e DP8: exactly one subscription diagnostic setting, the one the inventory names, sending all 8 activity-log categories
+#   to law-mgmt-prod-eus2-001 (the workspace stack 10 sends subscription 1's to).
+# P25f F-036: 0 Defender security contacts on subscription 2 (live), and stack 40 declares none (static).
+# P19b F-037: on subscription 2, NetworkWatcherRG holds exactly one watcher, NetworkWatcher_eastus2, eastus2, six tags,
+#   managed by Terraform, provisioned (P25 already fails any other watcher as "extra").
+# P27 F-030: month-to-date actual cost of the whole billing account (every subscription) < US$25 (S6-4 A); OPEN with the
+#   cause if Cost Management cannot be read.
+if [ -z "$SUB2" ]; then open "P25d-f, P19b subscription 2 not available"; else
+  p6bn=$(awk -F'\t' 'NR > 1 && $1 == "budget" {print $3}' docs/validation/wp6/sub2-inventory.tsv 2>/dev/null)
+  p6dn=$(awk -F'\t' 'NR > 1 && $1 == "diag" {print $3}' docs/validation/wp6/sub2-inventory.tsv 2>/dev/null)
+  if p6b=$(lz_budgets "$SUB2"); then
+    if [ -n "$p6bn" ] && [ "$(grep -c . <<<"$p6b")" = 1 ] && grep -qE "^$p6bn\|10(\.0+)?\|Monthly\|4\|Owner\|0$" <<<"$p6b"; then
+      pass "P25d F-030 subscription 2 budget $p6bn: US\$10 monthly, 4 alerts to the Owner role, no email address"
+    else fail "P25d F-030 subscription 2 budgets (name|amount|grain|alerts|roles|emails): [$(paste -sd' ' <<<"$p6b")] want exactly [$p6bn|10|Monthly|4|Owner|0]"; fi
+  else open "P25d F-030 subscription 2 budgets not readable"; fi
+  p6w=$(tr 'A-Z' 'a-z' <<<"/subscriptions/$SUB/resourceGroups/rg-mgmt-prod-eus2-001/providers/Microsoft.OperationalInsights/workspaces/law-mgmt-prod-eus2-001")
+  p6c="Administrative,Alert,Autoscale,Policy,Recommendation,ResourceHealth,Security,ServiceHealth"
+  if p6d=$(lz_sub_diag "$SUB2"); then
+    if [ -n "$p6dn" ] && [ "$(grep -c . <<<"$p6d")" = 1 ] && [ "$p6d" = "$p6dn|$p6w|$p6c" ]; then
+      pass "P25e DP8 subscription 2 activity log: $p6dn sends all 8 categories to law-mgmt-prod-eus2-001"
+    else fail "P25e DP8 subscription 2 diagnostic settings: $(grep -c . <<<"$p6d") found; [$(awk -F'|' '{print $1 "|central=" ($2 == w) "|" $3}' w="$p6w" <<<"$p6d" | paste -sd' ')] want exactly [$p6dn|central=1|$p6c]"; fi
+  else open "P25e DP8 subscription 2 diagnostic settings not readable"; fi
+  p6s=$(grep -lE 'resource +"azurerm_security_center_contact"' stacks/40-landing-zones/*.tf 2>/dev/null | paste -sd' ')
+  if p6k=$(lz_sec_contacts "$SUB2"); then
+    [ "$p6k" = 0 ] && [ -z "$p6s" ] && pass "P25f F-036 subscription 2: 0 Defender security contacts; stack 40 declares none" \
+      || fail "P25f F-036 subscription 2: $p6k security contact(s); declared in [$p6s] (the F-005 boundary allows none here)"
+  else open "P25f F-036 subscription 2 security contacts not readable"; fi
+  if p6n=$(lz_get "/subscriptions/$SUB2/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_eastus2?api-version=2024-05-01"); then
+    p6ns=$(jq -r --argjson k "$TAGK" '"\(.location)|tags=\(((.tags // {}) | keys) == $k)|\(.tags["managed-by"] // "-")|\(.properties.provisioningState)"' <<<"$p6n" 2>/dev/null)
+    p6nc=$(grep -c '^res|microsoft.network/networkwatchers|' <<<"${p2inv:-}")
+    [ "$p6ns" = "eastus2|tags=true|terraform|Succeeded" ] && [ "$p6nc" = 1 ] \
+      && pass "P19b F-037 subscription 2: NetworkWatcherRG holds the only watcher, NetworkWatcher_eastus2, eastus2, six tags, managed by Terraform" \
+      || fail "P19b F-037 subscription 2 watcher: [$p6ns] watchers in inventory=$p6nc"
+  else fail "P19b F-037 subscription 2: NetworkWatcher_eastus2 not found in NetworkWatcherRG (or not readable)"; fi
+fi
+p27e=$(mktemp)
+if p27=$(lz_billing_mtd 2> "$p27e"); then
+  awk -v c="${p27%% *}" 'BEGIN{exit !(c+0 < 25)}' && pass "P27 F-030 billing account month-to-date $p27 < 25 (all subscriptions)" \
+    || fail "P27 F-030 billing account month-to-date $p27 >= 25 (project ceiling)"
+else open "P27 F-030 billing-account cost not readable ($(sed 's/^lz_billing_mtd: //' "$p27e"))"; fi
+rm -f "$p27e"
 
 # P7c F-041 (WP6 Step 5c, plan §3): the landing-zone denies apply on subscription 2. Seven validate-only probes must each be
 # refused naming their assignment, the positive control (tagged eastus2 RG with a compliant NSG, VNet, NIC and storage

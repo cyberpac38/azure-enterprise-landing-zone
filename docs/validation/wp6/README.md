@@ -172,3 +172,45 @@ The Step 5 script defects above, plus two found while closing them (P1 printed a
 | `.gitignore` | `**/.alzlib/` |
 
 `scripts/steps/wp6-step5f1.sh` is replaced by the v2 that ran (adds `readback`), so the record matches what ran. After a management-group move, effective policy assignments appeared after a few minutes (4 of 14 at 30 seconds): a read-back must poll; this stays a rule for later moves, not a helper.
+
+## Step 6: stack 40 part 1 (S6-1 A .. S6-6 A; F-024 live, F-030, F-036, F-037)
+
+Plan: owner-accepted Step 6 plan (2026-12-15 20:00Z). Step 6a (read-only preflight, `scripts/steps/wp6-step6a.sh`, v2 that ran)
+passed A1-A6 on 2026-12-15: elevation off; subscription 2 in mg-online and empty; the stack-40 state blob absent (state-preflight
+fails "initialise state first", container present); Contributor allows the four writes; the central workspace is the one
+subscription 1 sends to; billing-account month-to-date cost readable (run 1 was OPEN with the cause discarded: the helper now
+reports the cause and backs off on throttling).
+
+| Object in subscription 2 | Terraform address | Decision |
+|---|---|---|
+| `NetworkWatcherRG` + `NetworkWatcher_eastus2`, six tags | `azurerm_resource_group.network_watcher`, `azurerm_network_watcher.this` | F-037 (before any spoke VNet, Step 7a) |
+| `budget-lz-online-prod-001`: US$10 monthly, actual 50/80/100 % + forecast 100 %, Owner role only, no email address | `azurerm_consumption_budget_subscription.lz_online` | S6-1 A, DP6 A, F-030 |
+| `diag-activitylog-to-law-mgmt`: 8 activity-log categories to `law-mgmt-prod-eus2-001` | `azurerm_monitor_diagnostic_setting.activity_log` | DP8 A |
+| no Defender security contact | (none declared) | F-036 |
+
+Expected inventory: `docs/validation/wp6/sub2-inventory.tsv` (S6-2 A). Later steps add their rows in the same PR as the code.
+
+| Check | Proves |
+|---|---|
+| P25 | resource groups and resources in subscription 2 = the inventory's rg/res rows, both ways, each with the six tags (was: 0 and 0) |
+| P25d | exactly the inventory's budget: 10, Monthly, 4 alerts, Owner role, 0 email addresses |
+| P25e | exactly the inventory's diagnostic setting: 8 categories to the central workspace |
+| P25f | 0 security contacts on subscription 2; stack 40 declares none |
+| P19b | the only watcher in subscription 2 is `NetworkWatcher_eastus2` in `NetworkWatcherRG`, eastus2, six tags, managed by Terraform |
+| P27 | billing-account month-to-date cost (all subscriptions) < US$25 (S6-4 A); OPEN with the cause if unreadable |
+
+The new reads are helpers in `scripts/lib/az-lookups.sh` (`lz_get`, `lz_inventory`, `lz_untagged`, `lz_budgets`, `lz_sub_diag`,
+`lz_sec_contacts`, `lz_billing_mtd`; 45-case unit test). `lookup-lint.sh` has 13 rules (the budget, diagnostic-setting and
+security-contact URLs, `group list --subscription`, `resource list --subscription`) and its self-test fails if the exempt list
+ever holds more than 21 names.
+
+F-024 live test (S6-3 A, S6-5 A): the PR's first stack-40 plan must FAIL at `terraform init` with
+`F-024: 40-landing-zones has no state yet`. Outcome table: message present -> owner `init` then rerun (6c); init succeeds -> STOP
+(the read-only plan identity created state: security finding); any other failure -> STOP and show the error blocks; message
+missing -> STOP and fix the CI message in the same PR. The run ID is recorded in F-024's closure text by the Step 6 record PR.
+
+Stack 40 rehearsal: `docs/validation/rehearsals.tsv` carries `40-landing-zones` as `planned` (WP6 Step 9, S6-6 A); the WP6 gate
+refuses a planned row (`REHEARSAL_NO_PLANNED=1`).
+
+Branch negative control (before apply): platform-validate FAILS exactly P19b, P25 (missing exactly the 2 inventory rows), P25d,
+P25e; P25f and P27 PASS. F-030 and F-036 stay planned until the apply evidence is accepted (Step 6 record PR).

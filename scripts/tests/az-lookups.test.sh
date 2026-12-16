@@ -4,7 +4,7 @@
 # Each case replays a Step 5 defect where one applies. No Azure access; fixture IDs are not real identifiers.
 set -uo pipefail
 . scripts/lib/az-lookups.sh
-LZ_RETRY_SLEEP=0; bad=0; n=0
+LZ_RETRY_SLEEP=0; LZ_COST_SLEEP=0; bad=0; n=0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 S=sub-0002; TID=tenant-0001
 # Stub az: behaviour from files in $T. $T/fail-N = fail the next N calls of any read. $T/child-<mg> = subscription is a
@@ -19,6 +19,16 @@ az(){ local k
     "rest --method post --url /providers/Microsoft.Management/getEntities"*) [ -f "$T/entities" ] && cat "$T/entities" || return 1;;
     "rest --method get --url "*permissions*) [ -f "$T/perm" ] && cat "$T/perm" || return 1;;
     "account list --all --refresh -o json") [ -f "$T/accounts" ] && cat "$T/accounts" || return 1;;
+    "group list --subscription "*) [ -f "$T/groups" ] && cat "$T/groups" || return 1;;
+    "resource list --subscription "*) [ -f "$T/resources" ] && cat "$T/resources" || return 1;;
+    "rest --method get --url "*Consumption/budgets*) [ -f "$T/budgets" ] && cat "$T/budgets" || return 1;;
+    "rest --method get --url "*diagnosticSettings*) [ -f "$T/diag" ] && cat "$T/diag" || return 1;;
+    "rest --method get --url "*securityContacts*) [ -f "$T/contacts" ] && cat "$T/contacts" || return 1;;
+    "rest --method get --url /providers/Microsoft.Billing/billingAccounts?"*) [ -f "$T/bacct" ] && cat "$T/bacct" || return 1;;
+    "rest --method post --url /providers/Microsoft.Billing/billingAccounts/"*CostManagement/query*)
+      if [ -f "$T/cost429" ] && [ "$(cat "$T/cost429")" -gt 0 ]; then echo $(( $(cat "$T/cost429") - 1 )) > "$T/cost429"; echo "ERROR: (429) Too Many Requests" >&2; return 1; fi
+      [ -f "$T/costerr" ] && { cat "$T/costerr" >&2; return 1; }
+      [ -f "$T/cost" ] && cat "$T/cost" || return 1;;
     *) echo "stub: unexpected az $*" >&2; return 1;;
   esac; }
 reset(){ rm -f "$T"/*; }
@@ -74,5 +84,42 @@ eq "tf errors: error block kept" "$(lz_tf_errors "$T/log" | grep -c 'BadRequest'
 eq "tf errors: plan text with AuthorizationFailed left out" "$(lz_tf_errors "$T/log" | grep -c 'AuthorizationFailed')" 0
 printf 'Plan: 1 to add\n' > "$T/log2"; eq "tf errors: a log without errors gives nothing" "$(lz_tf_errors "$T/log2")" ""
 
-[ $bad = 0 ] && echo "PASS  az-lookups self-test: $n cases (parent, management-group parent, elevation, subscription by name, Terraform variables, error blocks), each unreadable path gives unreadable or non-zero" \
+# ---- WP6 Step 6 helpers ----
+# lz_inventory
+reset; echo '[]' > "$T/groups"; echo '[]' > "$T/resources"; eq "inventory: empty subscription -> nothing, return 0" "$(lz_inventory $S; echo "rc=$?")" "rc=0"
+reset; echo '[{"name":"NetworkWatcherRG"}]' > "$T/groups"; echo '[{"type":"Microsoft.Network/networkWatchers","name":"NetworkWatcher_eastus2","resourceGroup":"NetworkWatcherRG"}]' > "$T/resources"
+eq "inventory: rg and resource lines, type lower case" "$(lz_inventory $S | paste -sd' ')" "res|microsoft.network/networkwatchers|NetworkWatcher_eastus2|NetworkWatcherRG rg|NetworkWatcherRG"
+rm -f "$T/resources"; lz_inventory $S > /dev/null; eq "inventory: resource list unreadable -> non-zero (not an empty subscription)" "$?" 1
+# lz_untagged
+reset; echo '[{"name":"rg-a","tags":{"owner":"x","environment":"prod"}},{"name":"rg-b","tags":{"owner":"x"}}]' > "$T/groups"; echo '[{"name":"res-c"}]' > "$T/resources"
+eq "untagged: a group missing a key and a resource with no tags" "$(lz_untagged $S "owner environment" | paste -sd' ')" "res-c rg-b"
+# lz_budgets (S6-1: roles only, emails counted never printed)
+reset; echo '{"value":[{"name":"budget-lz-online-prod-001","properties":{"amount":10,"timeGrain":"Monthly","notifications":{"a":{"contactRoles":["Owner"]},"b":{"contactRoles":["Owner"]},"c":{"contactRoles":["Owner"]},"d":{"contactRoles":["Owner"]}}}}]}' > "$T/budgets"
+eq "budgets: name|amount|grain|4 notifications|Owner|0 emails" "$(lz_budgets $S)" "budget-lz-online-prod-001|10|Monthly|4|Owner|0"
+AT=@  # the fixture address is assembled at run time: tracked files hold no email address (P15c)
+reset; echo '{"value":[{"name":"b","properties":{"amount":25,"timeGrain":"Monthly","notifications":{"a":{"contactEmails":["x'"$AT"'y.example"]}}}}]}' > "$T/budgets"
+eq "budgets: an email is counted, not printed" "$(lz_budgets $S)" "b|25|Monthly|1||1"
+reset; echo '{"value":[]}' > "$T/budgets"; eq "budgets: none -> nothing, return 0" "$(lz_budgets $S; echo "rc=$?")" "rc=0"
+reset; lz_budgets $S > /dev/null; eq "budgets: unreadable -> non-zero" "$?" 1
+# lz_sub_diag
+reset; echo '{"value":[{"name":"diag-x","properties":{"workspaceId":"/subscriptions/S1/RG/W","logs":[{"category":"Policy","enabled":true},{"category":"Administrative","enabled":true},{"category":"Alert","enabled":false}]}}]}' > "$T/diag"
+eq "diag: name|workspace lower|enabled categories sorted" "$(lz_sub_diag $S)" "diag-x|/subscriptions/s1/rg/w|Administrative,Policy"
+reset; lz_sub_diag $S > /dev/null; eq "diag: unreadable -> non-zero" "$?" 1
+# lz_sec_contacts (F-036)
+reset; echo '{"value":[]}' > "$T/contacts"; eq "contacts: 0" "$(lz_sec_contacts $S)" 0
+reset; echo 'oops' > "$T/contacts"; lz_sec_contacts $S > /dev/null; eq "contacts: malformed -> non-zero" "$?" 1
+# lz_billing_mtd (P27)
+reset; echo '{"value":[{"name":"BA1","properties":{"agreementType":"MicrosoftCustomerAgreement"}}]}' > "$T/bacct"; echo '{"properties":{"rows":[[3.25,"USD"]]}}' > "$T/cost"
+eq "billing MTD: amount currency" "$(lz_billing_mtd)" "3.25 USD"
+echo '{"properties":{"rows":[]}}' > "$T/cost"; eq "billing MTD: no rows -> 0 USD" "$(lz_billing_mtd)" "0 USD"
+rm -f "$T/cost"; lz_billing_mtd > /dev/null 2>&1; eq "billing MTD: query refused -> non-zero" "$?" 1
+echo '{"properties":{"rows":[[1.5,"USD"]]}}' > "$T/cost"; echo 2 > "$T/cost429"; eq "billing MTD: two 429s, then read -> amount" "$(lz_billing_mtd 2>/dev/null)" "1.5 USD"
+echo 3 > "$T/cost429"; eq "billing MTD: 429 on every attempt -> cause throttled on stderr" "$(lz_billing_mtd 2>&1 >/dev/null)" "lz_billing_mtd: throttled"
+rm -f "$T/cost429"; echo 'ERROR: (AuthorizationFailed) The client does not have authorization for billingAccounts/BA1' > "$T/costerr"
+eq "billing MTD: other refusal -> its code only, no ID, no retry" "$(lz_billing_mtd 2>&1 >/dev/null)" "lz_billing_mtd: AuthorizationFailed"
+rm -f "$T/costerr"
+reset; echo '{"value":[{"name":"A","properties":{"agreementType":"MicrosoftCustomerAgreement"}},{"name":"B","properties":{"agreementType":"MicrosoftCustomerAgreement"}}]}' > "$T/bacct"
+eq "billing MTD: two MCA accounts -> cause no-mca-account" "$(lz_billing_mtd 2>&1 >/dev/null)" "lz_billing_mtd: no-mca-account"
+
+[ $bad = 0 ] && echo "PASS  az-lookups self-test: $n cases (parent, management-group parent, elevation, subscription by name, Terraform variables, error blocks, inventory, tags, budgets, diagnostic settings, security contacts, billing cost), each unreadable path gives unreadable or non-zero" \
   || { echo "FAIL  az-lookups self-test"; exit 1; }
