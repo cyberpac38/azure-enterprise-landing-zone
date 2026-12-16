@@ -5,8 +5,14 @@
 # Usage (repository root): bash scripts/register-check.sh [register.tsv]   Env REGISTER_TODAY=YYYY-MM-DD (tests only).
 # Env REGISTER_LEADTIME_DAYS=N (WP6 DP10 A, used only by register-daily.yml): an ACCEPTED risk whose review or expiry
 # date falls within N days also fails, so the owner is warned while there is time. PR checks run without it.
+# Lint exemptions (WP6 Step 6, F-050, owner rule 2026-12-16): with no register argument (every real caller), the check
+# also reads docs/validation/lint-exemptions.tsv (or the second argument): every exemption row must name an existing
+# file and cite an ACCEPTED finding (so it has a review date, closure criteria, a boundary and an expansion control), and
+# that finding's boundary must declare "lint-exemptions: <lint>=<n> ..." with n equal to its rows for each lint, both
+# ways. Adding an exemption therefore changes a register row; scripts/exemption-diff.sh (CI) requires it to be a NEW row.
 # Exit 0 PASS, 1 FAIL. Prints finding IDs and problems only.
 set -uo pipefail
+EXF=${2:-}; [ $# -eq 0 ] && EXF=docs/validation/lint-exemptions.tsv
 REG=${1:-evidence/findings-register.tsv}; TODAY=${REGISTER_TODAY:-$(date -u +%F)}
 LEAD=${REGISTER_LEADTIME_DAYS:-0}; [[ "$LEAD" =~ ^[0-9]+$ ]] || { echo "FAIL  register: REGISTER_LEADTIME_DAYS=$LEAD"; exit 1; }
 LIMIT=$(date -u -d "$TODAY + $LEAD days" +%F)
@@ -45,8 +51,29 @@ while IFS=$'\037' read -r id title src typ st ct cref prev det own rev exp clo a
     if [ "$LEAD" -gt 0 ]; then for d in "$rev" "$exp"; do [ -n "$d" ] && [[ "$d" < "$LIMIT" ]] && p="$p due:$d(within-${LEAD}d)"; done; fi; fi
   [ -z "$p" ] || probs="$probs $id:$p;"
 done < <(tail -n +2 "$REG" | tr '\t' '\037')  # \037: a non-whitespace separator, so empty fields do not collapse
+nex=0
+if [ -n "$EXF" ]; then
+  if [ ! -f "$EXF" ]; then probs="$probs lint-exemptions: $EXF missing;"
+  elif [ "$(head -1 "$EXF")" != $'lint\tpath\tfinding' ]; then probs="$probs lint-exemptions: header must be lint<TAB>path<TAB>finding;"
+  else
+    nex=$(tail -n +2 "$EXF" | grep -c .)
+    # rows -> "finding lint" counts; every path must exist; every finding must be accepted
+    while IFS=$'\t' read -r l pth fid; do
+      [ -n "$l$pth$fid" ] || continue
+      [ -f "$pth" ] || probs="$probs lint-exemptions: $l $pth: no such file;"
+      [[ "$fid" =~ ^F-[0-9]{3}$ ]] || probs="$probs lint-exemptions: $l $pth: finding '$fid';"
+    done < <(tail -n +2 "$EXF")
+    for fid in $(tail -n +2 "$EXF" | cut -f3 | sort -u); do
+      fst=$(awk -F'\t' -v f="$fid" 'NR > 1 && $1 == f {print $5}' "$REG")
+      [ "$fst" = accepted ] || probs="$probs lint-exemptions: $(awk -F'\t' -v f="$fid" 'NR > 1 && $3 == f' "$EXF" | grep -c .) rows cite $fid (status ${fst:-missing}; must be an accepted finding);"; done
+    want=$(tail -n +2 "$EXF" | awk -F'\t' 'NF {print $3 " " $1}' | sort | uniq -c | awk '{print $2 " " $3 "=" $1}' | sort)
+    # declared: every "lint-exemptions:" boundary token in the register, "finding lint=n"
+    got=$(tail -n +2 "$REG" | awk -F'\t' '{ if (match($16, /lint-exemptions:( +[a-z][a-z0-9-]*=[0-9]+)+/)) { n = split(substr($16, RSTART + 16, RLENGTH - 16), t, " "); for (i = 1; i <= n; i++) if (t[i] != "") print $1 " " t[i] } }' | sort)
+    [ "$want" = "$got" ] || probs="$probs lint-exemptions: rows [$(paste -sd, <<<"$want")] != declared in register boundaries [$(paste -sd, <<<"$got")];"
+  fi
+fi
 if [ -z "$probs" ] && [ "$nrow" -gt 0 ]; then
-  echo "PASS  register: $nrow findings ($(cut -f5 "$REG" | tail -n +2 | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')); every prevention control resolves; accepted risks bounded; no lapsed review or expiry (today $TODAY)$([ "$LEAD" -gt 0 ] && echo "; no accepted review or expiry within $LEAD days")"
+  echo "PASS  register: $nrow findings ($(cut -f5 "$REG" | tail -n +2 | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')); every prevention control resolves; accepted risks bounded; no lapsed review or expiry (today $TODAY)$([ -n "$EXF" ] && echo "; $nex lint exemptions match their accepted findings")$([ "$LEAD" -gt 0 ] && echo "; no accepted review or expiry within $LEAD days")"
   exit 0
 fi
 echo "FAIL  register ($nrow rows, today $TODAY):$probs"; exit 1

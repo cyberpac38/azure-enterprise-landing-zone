@@ -24,4 +24,19 @@ lt(){ local out rc; out=$(REGISTER_TODAY=2026-12-11 REGISTER_LEADTIME_DAYS=21 ba
   else [ $rc = 1 ] && grep -qF -- "$4" <<<"$out" && echo "ok    $1 (caught: $4)" || { echo "FAIL  $1: rc=$rc out=$out"; bad=1; }; fi; }
 lt "lead time: register passes on 2026-12-11" "$REG" pass
 lt "lead time: accepted review in 9 days fails" "$(mut 'NR>1 && $5=="accepted" && !d {$11="2026-12-20"; d=1} 1' lead.tsv)" fail "due:2026-12-20(within-21d)"
-[ $bad = 0 ] && echo "PASS  register-check self-test: 2 pass cases, 10 failure cases caught" || { echo "FAIL  register-check self-test"; exit 1; }
+# lint exemptions (F-050): rows must match the counts declared by accepted findings, both ways
+EXF=docs/validation/lint-exemptions.tsv
+ex(){ local out rc; out=$(bash scripts/register-check.sh "$2" "$3" 2>&1); rc=$?
+  if [ "$4" = pass ]; then [ $rc = 0 ] && echo "ok    $1" || { echo "FAIL  $1: $out"; bad=1; }
+  else [ $rc = 1 ] && grep -qF -- "$5" <<<"$out" && echo "ok    $1 (caught: $5)" || { echo "FAIL  $1: rc=$rc out=${out:0:300}"; bad=1; }; fi; }
+ex "exemptions: real register and exemption file pass" "$REG" "$EXF" pass
+cp "$EXF" "$T/ex1.tsv"; printf 'state-lint\tscripts/steps/wp6-step6.sh\tF-050\n' >> "$T/ex1.tsv"
+ex "exemptions: a row added without a declared count fails" "$REG" "$T/ex1.tsv" fail "state-lint=11"
+ex "exemptions: a count raised without a row fails" "$(mut '$1=="F-050" {sub(/state-lint=10/, "state-lint=11", $16)} 1' exc.tsv)" "$EXF" fail "F-050 state-lint=11"
+ex "exemptions: citing a finding that is not accepted fails" "$(mut '$1=="F-050" {$5="closed"} 1' exs.tsv)" "$EXF" fail "must be an accepted finding"
+sed 's/\tF-050$/\tF-999/' "$EXF" > "$T/ex2.tsv"
+ex "exemptions: citing a missing finding fails" "$REG" "$T/ex2.tsv" fail "status missing"
+cp "$EXF" "$T/ex3.tsv"; sed -i '2s|\tscripts/[^\t]*\t|\tscripts/no-such.sh\t|' "$T/ex3.tsv"
+ex "exemptions: an exempt path that does not exist fails" "$REG" "$T/ex3.tsv" fail "no-such.sh: no such file"
+ex "exemptions: a missing exemption file fails" "$REG" "$T/none.tsv" fail "missing"
+[ $bad = 0 ] && echo "PASS  register-check self-test: 3 pass cases, 16 failure cases caught" || { echo "FAIL  register-check self-test"; exit 1; }

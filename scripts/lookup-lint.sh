@@ -28,17 +28,16 @@ RULES=(
 # The three REST rules match the URL form (providers/...) so an action name in a role check (wp6-step6a.sh A4) is not a copy.
 # No rule for the billing-account cost query (lz_billing_mtd): P13 reads subscription 1's Defender cost with a different,
 # subscription-scope query, which a text rule could not tell apart. The helper's unit test covers lz_billing_mtd.
-# The exempt list is closed (WP6 Step 6 plan §6): the self-test fails if it ever holds more than 21 names.
-EXEMPT="scripts/wp1-validate.sh scripts/wp2-validate.sh scripts/wp3-validate.sh scripts/wp4-validate.sh scripts/wp5-validate.sh
-scripts/steps/wp6-step0.sh scripts/steps/wp6-step0b.sh scripts/steps/wp6-step0c.sh scripts/steps/wp6-step1.sh scripts/steps/wp6-step2.sh
-scripts/steps/wp6-step2r.sh scripts/steps/wp6-step3a.sh scripts/steps/wp6-step3b-diag.sh scripts/steps/wp6-step3b.sh scripts/steps/wp6-step3c.sh
-scripts/steps/wp6-step4.sh scripts/steps/wp6-step4a.sh scripts/steps/wp6-step5.sh scripts/steps/wp6-step5a.sh scripts/steps/wp6-step5d.sh
-scripts/steps/wp6-step5f1.sh"
+# The exempt list is governed by register finding F-050 (owner rule 2026-12-16: no growth without a new finding).
+# Exemptions: docs/validation/lint-exemptions.tsv, rows "lookup-lint<TAB>path<TAB>finding" for this lint. Every row must cite an
+# accepted register finding whose boundary declares the count (register-check), and a PR may add a row only under a
+# finding that the same PR adds (scripts/exemption-diff.sh, CI). A missing file means no exemptions (everything scanned).
+EXEMPT=$(awk -F'	' -v l=lookup-lint 'NR > 1 && $1 == l {print $2}' "$ROOT/docs/validation/lint-exemptions.tsv" 2>/dev/null)
 n=0; bad=""
 for f in "$ROOT"/scripts/*.sh "$ROOT"/scripts/lib/*.sh "$ROOT"/scripts/steps/*.sh; do
   [ -f "$f" ] || continue; rel=${f#"$ROOT"/}
   case "$rel" in scripts/lib/az-lookups.sh|scripts/lookup-lint.sh) continue;; esac
-  if [ -z "${LOOKUP_LINT_NO_EXEMPT:-}" ] && grep -qxF "$rel" <<<"$(tr ' ' '\n' <<<"$EXEMPT")"; then continue; fi
+  if [ -z "${LOOKUP_LINT_NO_EXEMPT:-}" ] && grep -qxF "$rel" <<<"$EXEMPT"; then continue; fi
   n=$((n+1)); body=$(grep -vE '^[[:space:]]*#' "$f")
   for r in "${RULES[@]}"; do t=${r%%|*}; h=${r##*|}
     grep -qF -- "$t" <<<"$body" && bad="$bad $rel:[$t -> use $h]"; done

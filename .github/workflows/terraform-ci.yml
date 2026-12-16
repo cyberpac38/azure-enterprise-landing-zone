@@ -56,6 +56,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          fetch-depth: 0 # exemption-diff compares with the PR base or the previous push (F-050)
       - name: Plan summary and compare self-test
         run: bash scripts/tests/plan-tools.test.sh
       - name: Findings register check (WP5 F-019; fails on a lapsed review or expiry)
@@ -70,6 +71,12 @@ jobs:
         run: bash scripts/tests/ci-names.test.sh
       - name: Shared Azure lookups lint, lint self-test and helper unit test (WP6 Step 5, F-047)
         run: bash scripts/lookup-lint.sh && bash scripts/tests/lookup-lint.test.sh && bash scripts/tests/az-lookups.test.sh
+      - name: Workflow-state lint, lint self-test and helper unit test (WP6 Step 6, F-049)
+        run: bash scripts/state-lint.sh && bash scripts/tests/state-lint.test.sh && bash scripts/tests/step-state.test.sh
+      - name: Lint exemptions are a governed exception, and self-test (WP6 Step 6, F-050)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: bash scripts/exemption-diff.sh "$BASE_SHA" && bash scripts/tests/exemption-diff.test.sh
 
   static:
     name: static (${{ matrix.stack }})
