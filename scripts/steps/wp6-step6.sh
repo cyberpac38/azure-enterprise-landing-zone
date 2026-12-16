@@ -27,7 +27,7 @@
 #   scripts/lib/az-lookups.sh (Step 6 helpers, byte-identical to the 6a run), scripts/lookup-lint.sh (13 rules),
 #   scripts/platform-validate.sh (P25 inventory; P25d, P25e, P25f, P19b, P27), scripts/tests/az-lookups.test.sh (45 cases),
 #   scripts/tests/lookup-lint.test.sh (exempt list cap 21), stacks/40-landing-zones/README.md. Deleted: none.
-# Local: ~/wp6-s6.env, ~/wp6-s6-*.txt, ~/wp6-step6.txt; stacks/40-landing-zones/.terraform/ (ignored by git).
+# Local: state file wp6-s6.env in $HOME (through scripts/lib/step-state.sh only), ~/wp6-s6-*.txt, ~/wp6-step6.txt; stacks/40-landing-zones/.terraform/ (ignored by git).
 # Azure: init writes one empty state blob (tfstate-40-landing-zones/40-landing-zones.tfstate). merge creates in subscription 2:
 #   1 resource group, 1 Network Watcher (free), 1 budget (free), 1 subscription diagnostic setting (activity-log ingestion
 #   into the central workspace; Azure Monitor does not bill activity-log ingestion; tiny volume). Expected cost US$0.
@@ -36,6 +36,11 @@
 # Security: the plan identity stays read-only on state (this step proves it live); the apply identity uses Contributor on
 #   subscription 2 only; the budget notifies the Owner role, no address in code or state (F-005, F-036); IDs stay in
 #   variables; every output line masked for GUIDs, emails and phones at the outermost pipe (F-026, F-035).
+# v3 (owner decision 2026-12-16, F-049, WP6-LL-001 L8): all workflow state goes through scripts/lib/step-state.sh
+#   (state_init/state_set): the file and the shell can no longer diverge. v2 wrote S6_RUN1 (update) and S6_MERGE (merge)
+#   to the file without setting them in the shell; both runs stopped under set -u after their work was done. merge resumes
+#   on a main that has moved past the Step 6 merge (the F-049 controls PR), provided stack 40 and the inventory are
+#   unchanged since that merge.
 # v2: v1 searched the job log for the workflow command "::error::F-024 ..."; the runner logs that command as
 #   "##[error]F-024 ...", so run 49643402510 printed the message (with the stack name expanded) and v1 still stopped. v2
 #   matches the rendered form only (the script listing in the log shows the unexpanded ${STACK}, never the stack name).
@@ -47,7 +52,7 @@ if [ -z "${WP6_S6_INNER:-}" ]; then
   exit "${PIPESTATUS[0]}"
 fi
 R=cyberpac38/azure-enterprise-landing-zone; BR=feat/wp6-step6-stack40-part1; BASE=80c52cb; S=40-landing-zones
-PKG=$(cd "$(dirname "$0")" && pwd); MODE=${1:-}; NREG=48; NAME=sub-lz-online-prod-001; ENVF=$HOME/wp6-s6.env
+PKG=$(cd "$(dirname "$0")" && pwd); MODE=${1:-}; NREG=48; NAME=sub-lz-online-prod-001
 FILES="docs/validation/rehearsals.tsv docs/validation/wp6/README.md docs/validation/wp6/sub2-inventory.tsv evidence/findings-register.tsv
 scripts/lib/az-lookups.sh scripts/lookup-lint.sh scripts/platform-validate.sh scripts/steps/wp6-step6.sh scripts/steps/wp6-step6a.sh
 scripts/tests/az-lookups.test.sh scripts/tests/lookup-lint.test.sh stacks/40-landing-zones/.terraform.lock.hcl
@@ -72,6 +77,11 @@ fetchlog(){ local i e; e=$(mktemp)
 helpers(){ [ -f scripts/lib/az-lookups.sh ] || stop "scripts/lib/az-lookups.sh missing"
   # shellcheck source=/dev/null
   . scripts/lib/az-lookups.sh; }
+# workflow state: the only write path (F-049). The package copy of the helper is used, so a mode works on any checkout.
+[ -f "$PKG/files/scripts/lib/step-state.sh" ] || stop "package has no scripts/lib/step-state.sh"
+# shellcheck source=/dev/null
+. "$PKG/files/scripts/lib/step-state.sh"
+st(){ state_set "$1" "$2" || stop "cannot record $1 in the state file"; }
 pre(){
   [ -f stacks/30-connectivity/main.tf ] && [ -f scripts/state-preflight.sh ] || stop "run from the repository root"
   local u; u=$(git status --porcelain); [ -z "$u" ] || stop "working tree not clean: $u"
@@ -83,6 +93,7 @@ pre(){
   SUB2=$(lz_sub_by_name "$NAME") || stop "subscription 2 ($NAME) not found exactly once"
   [ -n "$SUB1" ] && [ -n "$TID" ] && [ -n "$ME" ] && [ "$SUB1" != "$SUB2" ] || stop "cannot read subscription 1 (default), tenant or owner"
   p2=$(lz_sub_parent "$SUB2" "$TID" mg-online); [ "$p2" = mg-online ] || stop "subscription 2 parent=$p2 (want mg-online)"
+  if [ -f scripts/lib/step-state.sh ]; then cmp -s scripts/lib/step-state.sh "$PKG/files/scripts/lib/step-state.sh" || stop "package step-state helper differs from the repository copy"; fi
   echo "  elevation off; ruleset has no bypass actors; tree clean; subscription 2 found once by name, in mg-online"; }
 onmain(){ git switch -q main && git pull -q --ff-only || stop "cannot update main"
   [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || stop "main != origin/main"; }
@@ -114,6 +125,10 @@ local_checks(){
   bash scripts/lookup-lint.sh | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "lookup lint"
   bash scripts/tests/lookup-lint.test.sh | tail -1 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "lookup-lint self-test"
   bash scripts/tests/az-lookups.test.sh | tail -1 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "helper unit test"
+  if [ -f scripts/state-lint.sh ]; then
+    bash scripts/state-lint.sh | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "state lint"
+    bash scripts/tests/state-lint.test.sh | tail -1 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "state-lint self-test"
+    bash scripts/tests/step-state.test.sh | tail -1 | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "step-state unit test"; fi
   ( cd stacks/$S && terraform fmt -check -recursive > /dev/null && tf init -backend=false -input=false -no-color -lockfile=readonly > "$HOME/wp6-s6-init.txt" 2>&1 \
       && terraform validate -no-color > /dev/null && terraform test -no-color > "$HOME/wp6-s6-test.txt" 2>&1 ) || { mask < "$HOME/wp6-s6-test.txt" | tail -15; stop "stack 40 fmt/init/validate/test"; }
   echo "  stack 40: fmt, validate OK; $(grep -E '^(Success|Failure)' "$HOME/wp6-s6-test.txt")"
@@ -149,7 +164,7 @@ f024eval(){ # $1 run, $2 watch exit: the outcome table of plan §3 on a PR run w
     stop "init failed WITHOUT the F-024 message: S6-5 A, fix the CI message in this PR (new package). PR #$S6_PR left open"
   else rm -f "$f"; stop "plan ($S) failed elsewhere (init=$si, plan step=$sp). PR #$S6_PR left open. Paste this"; fi
   [ "$ci" = failure ] || stop "ci-result=$ci (expect failure while the plan fails)"
-  printf 'S6_F024_PROVEN=%s\n' "$run" >> "$ENVF"
+  st S6_F024_PROVEN "$run"
   echo "F024_PROVEN: run $run, plan ($S) failed at init with the F-024 message; plan step skipped; state still absent."
 }
 
@@ -158,7 +173,7 @@ pr)
   echo "== 0 preconditions"
   (cd "$PKG/files" && sha256sum -c --quiet ../files.sha256) || stop "package files do not match files.sha256"
   cmp -s "$PKG/wp6-step6.sh" "$PKG/files/scripts/steps/wp6-step6.sh" || stop "package script differs from its repository copy"
-  [ ! -f "$ENVF" ] || stop "$ENVF exists: pr already ran (paste it)"
+  state_init "$HOME/wp6-s6.env" absent || stop "pr already ran (paste the state file)"
   onmain; [ "$(git rev-parse --short=7 HEAD)" = $BASE ] || stop "main moved from $BASE"
   pre
   echo "== 1 branch, files, local checks"
@@ -208,10 +223,10 @@ MD
 )
   url=$(gh pr create -R $R --base main --head $BR --title "feat(wp6): Step 6: stack 40 part 1 in subscription 2; P25 inventory, P25d-f, P19b, P27" --body "$BODY")
   n=${url##*/}; [[ "$n" =~ ^[0-9]+$ ]] || stop "PR not created ($url)"; echo "PR #$n $url"
-  printf 'S6_PR=%s\nS6_HEAD=%s\n' "$n" "$sha" > "$ENVF"; S6_PR=$n
+  state_init "$HOME/wp6-s6.env" new || stop "cannot create the state file"; st S6_PR "$n"; st S6_HEAD "$sha"
   echo "== 3 CI on ${sha:0:7}: the F-024 negative test (the run is expected to FAIL)"
   run=$(runof "$sha" pull_request terraform-ci.yml); [ -n "$run" ] || stop "no terraform-ci run; PR #$n left open"
-  echo "terraform-ci run=$run"; printf 'S6_PR_RUN=%s\n' "$run" >> "$ENVF"
+  echo "terraform-ci run=$run"; st S6_PR_RUN "$run"
   watch "$run"; wrc=$?
   f024eval "$run" "$wrc"
   echo "STEP6_PR_DONE: PR #$n; only $S selected; static + selftest pass; F-024 message proven live. Not merged. Next: init mode."
@@ -220,7 +235,7 @@ update)
   echo "== 0 preconditions"
   (cd "$PKG/files" && sha256sum -c --quiet ../files.sha256) || stop "package files do not match files.sha256"
   cmp -s "$PKG/wp6-step6.sh" "$PKG/files/scripts/steps/wp6-step6.sh" || stop "package script differs from its repository copy"
-  [ -f "$ENVF" ] || stop "$ENVF missing"; . "$ENVF"; [ -n "${S6_PR_RUN:-}" ] && [ -z "${S6_F024_PROVEN:-}" ] && [ -z "${S6_RUN1:-}" ] || stop "pr not run, update already run, or F-024 already proven"
+  state_init "$HOME/wp6-s6.env" resume || stop "no state file: run pr first"; [ -n "${S6_PR_RUN:-}" ] && [ -z "${S6_F024_PROVEN:-}" ] && [ -z "${S6_RUN1:-}" ] || stop "pr not run, update already run, or F-024 already proven"
   git switch -q $BR || stop "cannot switch to $BR"
   [ "$(git rev-parse HEAD)" = "$S6_HEAD" ] && [ "$(git rev-parse origin/$BR)" = "$S6_HEAD" ] || stop "branch is not at the PR head $S6_HEAD"
   pre
@@ -235,17 +250,17 @@ update)
     -m "Run 49643402510 printed '##[error]F-024: 40-landing-zones has no state yet' (the plan identity was refused the state lock, 403, and the blob was missing, 404), but v1 searched for the workflow-command form '::error::F-024' and stopped. v2 matches the rendered form. This push starts a second stack-40 plan without state: a second live F-024 test." \
     -m "$TRAILER" || stop "commit failed"
   git log --oneline -1; git push -q origin $BR || stop "push failed"; sha=$(git rev-parse HEAD)
-  printf 'S6_RUN1=%s\nS6_HEAD=%s\n' "$S6_PR_RUN" "$sha" >> "$ENVF"; S6_HEAD=$sha
+  st S6_RUN1 "$S6_PR_RUN"; st S6_HEAD "$sha"
   echo "== 3 CI on ${sha:0:7}: the F-024 negative test again (expected to FAIL)"
   run=$(runof "$sha" pull_request terraform-ci.yml); [ -n "$run" ] || stop "no terraform-ci run; PR #$S6_PR left open"
-  echo "terraform-ci run=$run"; printf 'S6_PR_RUN=%s\n' "$run" >> "$ENVF"
+  echo "terraform-ci run=$run"; st S6_PR_RUN "$run"
   watch "$run"; wrc=$?
   f024eval "$run" "$wrc"
   echo "STEP6_PR_DONE: PR #$S6_PR at ${sha:0:7}; only $S selected; static + selftest pass; F-024 message proven live (runs $S6_RUN1 and $run). Not merged. Next: init mode."
   ;;
 init)
   echo "== 0 preconditions"
-  [ -f "$ENVF" ] || stop "$ENVF missing"; . "$ENVF"; [ -n "${S6_F024_PROVEN:-}" ] && [ -z "${S6_NEG_OK:-}" ] || stop "pr not done, or init already done"
+  state_init "$HOME/wp6-s6.env" resume || stop "no state file: run pr first"; [ -n "${S6_F024_PROVEN:-}" ] && [ -z "${S6_NEG_OK:-}" ] || stop "pr not done, or init already done"
   git fetch -q origin $BR && git switch -q $BR && git merge -q --ff-only origin/$BR || stop "cannot check out $BR"
   [ "$(git rev-parse HEAD)" = "$S6_HEAD" ] || stop "branch head is not the reviewed head"
   pre
@@ -261,7 +276,7 @@ init)
     l=$(preflight40); echo "  after: $l"; grep -q '^PASS  state preflight' <<<"$l" || stop "state blob not found after init"
     sl=$(cd stacks/$S && terraform state list < /dev/null 2>&1); [ -z "$sl" ] || stop "new state is not empty: $(mask <<<"$sl")"
     echo "  state list: empty"
-    printf 'S6_INIT_AT=%s\n' "$(date -u +%FT%TZ)" >> "$ENVF"
+    st S6_INIT_AT "$(date -u +%FT%TZ)"
   else echo "== 1 state initialised at $S6_INIT_AT (skipped)"; fi
   if [ -z "${S6_RERUN_OK:-}" ]; then
     echo "== 2 re-run the failed jobs of run $S6_PR_RUN"
@@ -276,7 +291,7 @@ init)
     d=$(mktemp -d); gh run download "$S6_PR_RUN" -R $R -n plan-summary-$S -D "$d" || stop "no plan-summary artifact"
     got=$(LC_ALL=C sort "$d/plan-summary-$S.txt" | paste -sd' '); rm -rf "$d"; echo "  reviewed: $got"
     [ "$got" = "$WANT4" ] || stop "reviewed plan is not exactly the 4 creates. PR #$S6_PR left open"
-    printf 'S6_RERUN_OK=%s\n' "$a" >> "$ENVF"
+    st S6_RERUN_OK "$a"
   else echo "== 2 re-run green at attempt $S6_RERUN_OK (skipped)"; fi
   echo "== 3 negative control: platform-validate on the branch must FAIL exactly P19b P25 P25d P25e (about 25 minutes)"
   val platform branch; rc=$?; out="$HOME/wp6-s6-platform-branch.txt"
@@ -290,15 +305,15 @@ init)
   for c in P20 P25f P27; do grep -qE "^PASS  $c " "$out" || stop "$c did not PASS"; done
   for _ in $(seq 1 12); do ms=$(gh api "repos/$R/pulls/$S6_PR" --jq .mergeable_state); [ "$ms" != unknown ] && break; sleep 5; done
   echo "mergeable_state: $ms (expect clean)"; [ "$ms" = clean ] || stop "PR #$S6_PR mergeable_state=$ms"
-  printf 'S6_NEG_OK=%s\n' "$(date -u +%FT%TZ)" >> "$ENVF"
+  st S6_NEG_OK "$(date -u +%FT%TZ)"
   git switch -q main
   echo "STEP6_INIT_DONE: stack-40 state initialised by the owner (empty); re-run green, reviewed plan = 4 creates; branch validator fails exactly P19b P25 P25d P25e (P20, P25f, P27 PASS). Next: merge mode (1 production approval)."
   ;;
 merge)
   echo "== 0 preconditions"
-  [ -f "$ENVF" ] || stop "$ENVF missing"; . "$ENVF"; [ -n "${S6_NEG_OK:-}" ] && [ -z "${S6_DONE:-}" ] || stop "init not done, or Step 6 already done"
+  state_init "$HOME/wp6-s6.env" resume || stop "no state file: run pr first"; [ -n "${S6_NEG_OK:-}" ] && [ -z "${S6_DONE:-}" ] || stop "init not done, or Step 6 already done"
   if [ -z "${S6_PUSH_RUN:-}" ]; then
-    [ -z "${S6_MERGE:-}" ] || stop "merged (${S6_MERGE}) but no push-run record: paste ~/wp6-s6.env"
+    [ -z "${S6_MERGE:-}" ] || stop "merged (${S6_MERGE}) but no push-run record: paste the state file"
     pre
     p=$(gh api "repos/$R/pulls/$S6_PR")
     [ "$(jq -r .state <<<"$p")" = open ] && [ "$(jq -r .head.sha <<<"$p")" = "$S6_HEAD" ] || stop "PR #$S6_PR not open at the reviewed head"
@@ -308,7 +323,7 @@ merge)
     gh pr merge $S6_PR -R $R --squash --delete-branch --match-head-commit "$S6_HEAD" > /dev/null || stop "merge failed"
     onmain; M=$(git rev-parse HEAD); git log --oneline -1; git branch -q -D $BR 2>/dev/null || true
     git diff --quiet "$S6_HEAD" "$M" || stop "main tree differs from the reviewed PR head"
-    printf 'S6_MERGE=%s\n' "$M" >> "$ENVF"
+    st S6_MERGE "$M"
     echo "== 2 push run: APPROVE production for $S in the browser (compare 4, then apply 4)"
     run=$(runof "$M" push terraform-ci.yml); [ -n "$run" ] || stop "no push run"
     echo "run=$run"; watch "$run" || stop "push run failed. Do not re-run; paste this"
@@ -318,9 +333,12 @@ merge)
     grep -oE 'Reviewed plan comes from PR run [0-9]+|Plan on main matches the reviewed PR plan \([0-9]+ change\(s\)\)|Apply complete! Resources: [0-9]+ added, [0-9]+ changed, [0-9]+ destroyed\.' "$f" | sed 's/^/  /'
     grep -qF "Reviewed plan comes from PR run $S6_PR_RUN " "$f" && grep -qF 'Plan on main matches the reviewed PR plan (4 change(s))' "$f" \
       && grep -qF 'Apply complete! Resources: 4 added, 0 changed, 0 destroyed.' "$f" || { rm -f "$f"; stop "apply log does not show PR run $S6_PR_RUN, compare 4 + 4 added"; }; rm -f "$f"
-    printf 'S6_PUSH_RUN=%s\n' "$run" >> "$ENVF"
+    st S6_PUSH_RUN "$run"
   else echo "== 1-2 merged ${S6_MERGE:0:7}, push run $S6_PUSH_RUN applied (skipped)"; pre; onmain; fi
-  [ "$(git rev-parse HEAD)" = "$S6_MERGE" ] || stop "main moved past the Step 6 merge"
+  # main may have moved past the Step 6 merge (the F-049 controls PR); stack 40 and the inventory must not have
+  git merge-base --is-ancestor "$S6_MERGE" HEAD || stop "the Step 6 merge ${S6_MERGE:0:7} is not on main"
+  git diff --quiet "$S6_MERGE" HEAD -- stacks/$S docs/validation/wp6/sub2-inventory.tsv || stop "stack 40 or the inventory changed since the Step 6 merge"
+  echo "  main $(git rev-parse --short=7 HEAD); Step 6 merge ${S6_MERGE:0:7} is an ancestor; stack 40 and inventory unchanged since"
   echo "== 3 read-back through the helpers (polling up to 10 minutes)"
   want=$'res|microsoft.network/networkwatchers|NetworkWatcher_eastus2|networkwatcherrg\nrg|NetworkWatcherRG'
   for i in $(seq 1 20); do
@@ -348,7 +366,7 @@ merge)
   val wp5 main; r2=$?; echo "  wp5-validate exit=$r2 (expect 0)"
   [ $r1 = 0 ] && [ $r2 = 0 ] || stop "validator exit platform=$r1 wp5=$r2 (OPEN = inconclusive: re-run merge mode later, it resumes at step 3). Paste this"
   for c in P25 P25d P25e P25f P19b P27 P20; do grep -qE "^PASS  $c " "$HOME/wp6-s6-platform-main.txt" || stop "$c did not PASS on main"; done
-  printf 'S6_DONE=%s\n' "$(date -u +%FT%TZ)" >> "$ENVF"
+  st S6_DONE "$(date -u +%FT%TZ)"
   echo "STEP6_DONE: PR #$S6_PR merged (${S6_MERGE:0:7}); CI applied the reviewed 4 creates; subscription 2 = inventory, tagged; budget, activity log, no contact read back; re-plan clean; platform-validate (P25, P25d, P25e, P25f, P19b, P27) and wp5-validate PASS on main."
   ;;
 *) stop "usage: bash wp6-step6.sh pr|update|init|merge";;

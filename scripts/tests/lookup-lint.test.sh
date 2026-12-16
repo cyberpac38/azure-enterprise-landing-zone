@@ -8,12 +8,12 @@ chk(){ # $1 label, $2 want pass|fail, $3 root, [$4 env assignment]
   local out rc; out=$(env ${4:-X_=1} bash scripts/lookup-lint.sh "$3" 2>&1); rc=$?
   if [ "$2" = pass ]; then [ $rc = 0 ] && echo "ok    $1" || { echo "FAIL  $1: $out"; bad=1; }
   else [ $rc = 1 ] && echo "ok    $1 (refused)" || { echo "FAIL  $1: rc=$rc out=$out"; bad=1; }; fi; }
-tree(){ rm -rf "$T/r"; mkdir -p "$T/r/scripts/lib" "$T/r/scripts/steps"; cp scripts/lib/az-lookups.sh "$T/r/scripts/lib/"
+tree(){ rm -rf "$T/r"; mkdir -p "$T/r/scripts/lib" "$T/r/scripts/steps" "$T/r/docs/validation"; cp scripts/lib/az-lookups.sh "$T/r/scripts/lib/"; cp docs/validation/lint-exemptions.tsv "$T/r/docs/validation/"
   printf '#!/usr/bin/env bash\n. scripts/lib/az-lookups.sh\nx=$(lz_sub_parent "$S" "$T" mg-online)\n' > "$T/r/scripts/steps/wp6-new.sh"; }
 chk "real repository passes" pass .
-# the exempt list is closed: it may shrink, never grow (WP6 Step 6 plan §6)
-ne=$(sed -n '/^EXEMPT="/,/"$/p' scripts/lookup-lint.sh | tr -d '"' | sed 's/^EXEMPT=//' | tr ' ' '\n' | grep -c '^scripts/')
-[ "$ne" -ge 1 ] && [ "$ne" -le 21 ] && echo "ok    exempt list closed: $ne names (cap 21)" || { echo "FAIL  exempt list holds $ne names (cap 21, never grows)"; bad=1; }
+# the exempt list lives in docs/validation/lint-exemptions.tsv; its size is governed by F-050 through register-check
+ne=$(awk -F'\t' 'NR > 1 && $1 == "lookup-lint"' docs/validation/lint-exemptions.tsv | grep -c .)
+[ "$ne" -ge 1 ] && echo "ok    exempt list read from lint-exemptions.tsv: $ne names (count governed by F-050, register-check)" || { echo "FAIL  no lookup-lint exemptions read"; bad=1; }
 tree; chk "a new step script that calls the helpers passes" pass "$T/r"
 mapfile -t RULES < <(sed -n "/^RULES=(/,/^)/p" scripts/lookup-lint.sh | grep -oE "^  '[^']+'" | tr -d "' " )
 [ "${#RULES[@]}" -ge 8 ] || { echo "FAIL  could read only ${#RULES[@]} rules from the lint"; exit 1; }
@@ -31,5 +31,5 @@ mkdir -p "$T/empty"; chk "nothing to scan refused" fail "$T/empty"
 out=$(LOOKUP_LINT_NO_EXEMPT=1 bash scripts/lookup-lint.sh 2>&1)
 for f in wp6-step5.sh wp6-step5a.sh wp6-step5d.sh wp6-step5f1.sh; do
   grep -qF "scripts/steps/$f:[management-group subscription show" <<<"$out" && echo "ok    real copy found: $f" || { echo "FAIL  real copy not found: $f"; bad=1; }; done
-[ $bad = 0 ] && echo "PASS  lookup-lint self-test: $nf rules each refused in a new script and allowed in the helper; exemptions, comments and 4 real Step 5 copies checked; exempt list <= 21" \
+[ $bad = 0 ] && echo "PASS  lookup-lint self-test: $nf rules each refused in a new script and allowed in the helper; exemptions, comments and 4 real Step 5 copies checked; exempt list from lint-exemptions.tsv" \
   || { echo "FAIL  lookup-lint self-test"; exit 1; }

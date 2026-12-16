@@ -214,3 +214,35 @@ refuses a planned row (`REHEARSAL_NO_PLANNED=1`).
 
 Branch negative control (before apply): platform-validate FAILS exactly P19b, P25 (missing exactly the 2 inventory rows), P25d,
 P25e; P25f and P27 PASS. F-030 and F-036 stay planned until the apply evidence is accepted (Step 6 record PR).
+
+### Step 6 control: one write path for workflow state (owner decision 2026-12-16, F-049)
+
+The Step 6 script stopped twice under `set -u` after its work was done (`S6_RUN1` after the second F-024 run,
+`S6_MERGE` after the CI apply): both values had been written to the state file but never set in the running shell. The
+owner required the class removed, not the two variables patched (WP6-LL-001 L8: "Workflow state must have a single write
+path. Persisted state and in-memory state may not be maintained separately.").
+
+| Control | What it does |
+|---|---|
+| `scripts/lib/step-state.sh` | `state_init FILE absent/new/resume`, `state_set KEY VALUE` (atomic write, set + export in the shell, re-read check), `state_load`, `state_has` |
+| `scripts/tests/step-state.test.sh` | persisted, available at once, exported, resume, overwrite, values as text, refusals, old-format files, replay of both Step 6 stops |
+| `scripts/state-lint.sh` + `scripts/tests/state-lint.test.sh` | no step script names `ENVF`, a home `.env` path outside `state_init`, or the helper internals; 10 closed records exempt by name (cap 10); 13 direct-access forms planted and refused |
+| CI selftest | runs the lint, its self-test and the helper test on every PR and push |
+| `scripts/steps/wp6-step6.sh` v3 | converted to the helper; finishes the Step 6 read-back (merge mode resumes after this PR) |
+
+### Lint exemptions are a governed exception (owner rule 2026-12-16, F-050)
+
+A cap in a self-test stops casual growth of an exemption list, but a PR could add a name and raise the cap together. The
+exemptions of both lints now live in one data file, `docs/validation/lint-exemptions.tsv` (`lint`, `path`, `finding`), and
+growth needs a new findings-register row:
+
+| Control | Fails when |
+|---|---|
+| `register-check.sh` (CI, daily, P16) | a row cites a finding that is not `accepted` (so has no review date, closure criteria, boundary, expansion control); a row's file does not exist; the rows per finding and lint differ from the `lint-exemptions: <lint>=<n>` counts in that finding's boundary, either way |
+| `exemption-diff.sh` (CI, against the PR base or previous push) | a row is added under a finding that already existed at the base; an existing finding raises a count or declares a new lint; an exempt file is edited while it stays exempt |
+| self-tests | `register-check.test.sh` 6 exemption cases; `exemption-diff.test.sh` 10 cases in a throwaway repository (a mutated check that lets a row join an existing finding fails it) |
+
+F-050 (accepted, review 2027-03-08) covers today's 21 lookup-lint and 10 state-lint exemptions: frozen validators and step
+scripts that already ran. Removing an exemption only needs its row deleted and the count lowered. Limit: exemption-diff
+compares with the base commit, so a change pushed straight to main would compare with the previous push; the main ruleset
+allows no direct push.

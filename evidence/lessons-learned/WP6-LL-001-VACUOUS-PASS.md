@@ -67,3 +67,32 @@ None changed Azure beyond what the step intended; each failed closed except 7, w
 - **L7.** Search error text only inside the error block. Plan output and module configuration contain the same words.
 
 Controls (F-047): `scripts/lib/az-lookups.sh`; `scripts/tests/az-lookups.test.sh` (26 cases with a stubbed az, including each defect above that a function can repeat; a mutated copy of the old P1 read fails it); `scripts/lookup-lint.sh` and `scripts/tests/lookup-lint.test.sh` (every rule planted in a new script, exemptions, and the 4 real Step 5 copies found when exemptions are lifted), all in CI selftest; platform-validate P1, P2 and P25 use the helpers. Limits: the lint is a text check (a copy spelled another way passes); closed step scripts and frozen validators keep their copies, exempt by name; the plan-check defect (5) is specific to one script and is covered by the rule, not by a helper.
+
+## Amendment 2 (WP6 Step 6, register F-049): one write path for workflow state
+
+Every step script since WP6 Step 1 recorded its progress (PR, head, run IDs, times) by appending `KEY=value` lines to a
+state file in `$HOME` and, separately, setting or not setting the same names in the running shell. Later modes source the
+file, so a resumed run saw the values; the run that wrote them only saw the ones it had also set by hand.
+
+| # | Where | Divergence | Effect |
+|---|---|---|---|
+| 1 | `wp6-step6.sh` update (2026-12-15) | `S6_RUN1` appended to the file, never set in the shell | `set -u` stopped the script after `F024_PROVEN` was recorded |
+| 2 | `wp6-step6.sh` merge (2026-12-16) | `S6_MERGE` appended to the file, never set in the shell | `set -u` stopped the script after the CI apply (4 added), before the read-back |
+| 3 | Step 1 to Step 5 scripts | the same pattern in 10 scripts (`state-lint.sh` with exemptions lifted lists them) | latent: each value happened to be set in the shell too, or read only by a later mode |
+
+Both failures were fail-closed (a stop, no wrong result), but each came after an Azure or GitHub change, so the evidence of
+that change had to be completed by a second run.
+
+- **L8.** Workflow state must have a single write path. Persisted state and in-memory state may not be maintained
+  separately. `state_set KEY VALUE` (`scripts/lib/step-state.sh`) writes the file atomically, sets and exports the
+  variable in the current shell, and re-reads the file to prove both hold the same value; a resumed mode loads the file
+  through `state_init FILE resume`, which refuses any line that is not `KEY=value` (the file is data, never executed).
+
+Controls (F-049): `scripts/lib/step-state.sh`; `scripts/tests/step-state.test.sh` (persisted, available at once,
+exported, resume, overwrite, values kept as text, refusals, files written by the old printf form, a replay of 1 and 2; a
+mutated helper that only writes the file fails 5 cases); `scripts/state-lint.sh` (a step script that names `ENVF`, a
+home-directory `.env` path outside `state_init`, or the helper internals fails: no direct write, read or second variable;
+the 10 closed records that hold the old pattern are exempt by name, cap 10) and `scripts/tests/state-lint.test.sh` (13
+direct-access forms refused, every exempt record shown to hold a real direct access, the cap); both in the CI selftest.
+`wp6-step6.sh` v3 is converted and finishes Step 6 with the helper. Limits: a text check; a path assembled at run time
+from pieces passes it, so review of new step scripts stays the second line.
