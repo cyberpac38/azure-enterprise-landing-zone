@@ -10,6 +10,7 @@
 #   pr     evidence check, branch, 4 files, local checks + 2 negative controls, PR, CI (no stack changes: no plan, no apply),
 #          platform-validate and wp5-validate on the branch (P16b PASS required). Does not merge.
 #   update v2 only: commits this fixed script to the open PR (v1 stopped on its own CI-evidence matcher), new CI run, validators.
+#   revalidate  after an OPEN validator in update/pr: same head, same CI run re-checked, both validators again; no commit.
 #   merge  ONLY after the owner has reviewed the pr output: evidence re-check, squash merge at the reviewed head, push run
 #          (no apply job may run), register check and platform-validate on main (P16b PASS required).
 # Files (PR, 4): created docs/validation/wp6/f039-slots.tsv, scripts/steps/wp6-f039.sh; modified evidence/findings-register.tsv
@@ -233,13 +234,26 @@ update)
   [ "$(git diff --cached --name-only)" = scripts/steps/wp6-f039.sh ] || stop "staged files: $(git diff --cached --name-only | paste -sd' ')"
   git diff --cached --stat | sed 's/^/  /'
   echo "== 3 commit, push"
-  git commit -q -m "fix(wp6): B-0 script reads the rendered CI selection line" \
-    -m "pr mode stopped after a correct CI run: it matched 'apply candidates: []', while ci-changed-stacks.sh renders an empty list as 'apply candidates: [ ]'. The check now requires the line to be present and the list to be empty, whitespace ignored. Same class as the F-024 matcher defect (pattern written from assumed text, not the rendered log); Stage A's rendered-log fixtures cover it." \
+  git commit -q -m "fix(wp6): B-0 script v3: revalidate mode after an OPEN validator" \
+    -m "v2 (rendered CI selection line) reached the branch validators: platform-validate PASS incl. P16b, but wp5-validate was OPEN because the billing-account cost read was throttled (P27 inside W0; DC17: wp5 re-runs platform-validate, so a merge reads the billing API twice). v3 adds revalidate: it re-binds the same reviewed head and its single CI run, repeats the CI evidence checks and both validators, and never commits. An OPEN stays OPEN; it is never read as PASS." \
     -m "$TRAILER" || stop "commit failed"
   bash scripts/exemption-diff.sh $BASE | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "exemption-diff against $BASE"
   git log --oneline -1; git push -q origin $BR || stop "push failed"; sha=$(git rev-parse HEAD); st F039_HEAD "$sha"
   ciandval "$sha"
   echo "F039_PR_DONE: PR #$F039_PR at $F039_HEAD; slot evidence re-fetched and equal; NC1 NC2 fail as designed; CI ran no plan/apply; P16b PASS; platform and wp5 PASS on the branch. NOT merged: owner review first."
+  ;;
+revalidate)
+  echo "== 0 preconditions (same reviewed head; validators only)"
+  state_init "$HOME/wp6-f039.env" resume || stop "no state file: run pr first"
+  state_has F039_PR && state_has F039_HEAD && state_has F039_PR_RUN && ! state_has F039_VAL_OK || stop "nothing to revalidate (pr not run, or already validated)"
+  pre
+  [ "$(git branch --show-current)" = $BR ] && [ "$(git rev-parse HEAD)" = "$F039_HEAD" ] || stop "not on $BR at $F039_HEAD"
+  p=$(gh api "repos/$R/pulls/$F039_PR"); [ "$(jq -r .state <<<"$p")" = open ] && [ "$(jq -r .head.sha <<<"$p")" = "$F039_HEAD" ] || stop "PR #$F039_PR not open at $F039_HEAD"
+  git fetch -q origin || stop "fetch failed"
+  echo "== 1 slot evidence from the GitHub API (re-check)"
+  evidence "$SLOTF"
+  ciandval "$F039_HEAD"
+  echo "F039_PR_DONE: PR #$F039_PR at $F039_HEAD; slot evidence re-fetched and equal; CI ran no plan/apply; P16b PASS; platform and wp5 PASS on the branch. NOT merged: owner review first."
   ;;
 merge)
   echo "== 0 preconditions"
@@ -274,5 +288,5 @@ merge)
   st F039_DONE "$(date -u +%FT%TZ)"
   echo "F039_MERGE_DONE: PR #$F039_PR merged ($M); push run $run ran no plan/apply; register 50 (34 closed) and platform-validate incl. P16b PASS on main. F-039 closure awaits owner acceptance."
   ;;
-*) stop "usage: bash wp6-f039.sh pr|update|merge";;
+*) stop "usage: bash wp6-f039.sh pr|update|revalidate|merge";;
 esac
