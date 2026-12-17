@@ -9,6 +9,7 @@
 # P16b must PASS live (platform-validate on the branch, and on main in merge mode); the slot table never stands in for it.
 #   pr     evidence check, branch, 4 files, local checks + 2 negative controls, PR, CI (no stack changes: no plan, no apply),
 #          platform-validate and wp5-validate on the branch (P16b PASS required). Does not merge.
+#   update v2 only: commits this fixed script to the open PR (v1 stopped on its own CI-evidence matcher), new CI run, validators.
 #   merge  ONLY after the owner has reviewed the pr output: evidence re-check, squash merge at the reviewed head, push run
 #          (no apply job may run), register check and platform-validate on main (P16b PASS required).
 # Files (PR, 4): created docs/validation/wp6/f039-slots.tsv, scripts/steps/wp6-f039.sh; modified evidence/findings-register.tsv
@@ -126,6 +127,37 @@ cijobs(){ # no plan, no apply, no static: nothing under stacks/ changed
   [ -z "$bad" ] || stop "infrastructure jobs ran: $bad"
   echo "  plan, apply and static jobs: all skipped"; }
 
+ciandval(){ # $1 = head commit of the PR (one terraform-ci pull_request run)
+  local sha=$1 run nl ns f j l t bad ac r1 r2 ms
+  echo "== 4 CI on $sha (no stack change: no plan, no apply)"
+  run=$(runof "$sha" pull_request terraform-ci.yml); [ -n "$run" ] || stop "not exactly one terraform-ci run for $sha; PR left open"
+  echo "terraform-ci run=$run (pull_request, head $sha)"; st F039_PR_RUN "$run"
+  watch "$run" || stop "terraform-ci failed; PR left open"
+  cijobs "$run"
+  nl=$(bash scripts/lookup-lint.sh | grep -oE '^PASS  lookup-lint: [0-9]+' | grep -oE '[0-9]+$')
+  ns=$(bash scripts/state-lint.sh | grep -oE '^PASS  state-lint: [0-9]+' | grep -oE '[0-9]+$')
+  f=$(mktemp); bad=0
+  j=$(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name=="changes") | .id')
+  if fetchlog "$j" "$f"; then l=$(grep -oE 'selection: .*' "$f" | head -1); echo "  changes: $l"
+    # the rendered line is "apply candidates: [ ]" (ci-changed-stacks.sh joins with spaces); an absent line is not empty
+    grep -qF 'apply candidates: [' <<<"$l" && ac=$(sed -nE 's/.*apply candidates: \[([^]]*)\].*/\1/p' <<<"$l") && [ -z "${ac// /}" ] \
+      || { echo "  changes: apply candidates line missing or not empty"; bad=1; }; else bad=1; fi
+  j=$(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name=="selftest") | .id')
+  if fetchlog "$j" "$f"; then
+    for t in "${SELFTEST[@]}"; do t=${t/__NLINT__/$nl}; t=${t/__NSTATE__/$ns}
+      grep -qF "$t" "$f" && echo "  selftest: $t" || { echo "  selftest: NOT FOUND: $t"; bad=1; }; done
+  else bad=1; fi; rm -f "$f"; [ $bad = 0 ] || stop "CI evidence incomplete; PR left open"
+  echo "== 5 validators on the branch (about 40 minutes)"
+  val platform branch; r1=$?; echo "  platform-validate exit=$r1 (expect 0)"
+  grep -E '^PASS  P16b ' "$HOME/wp6-f039-platform-branch.txt" | sed 's/^/  /'
+  val wp5 branch; r2=$?; echo "  wp5-validate exit=$r2 (expect 0)"
+  [ $r1 = 0 ] && [ $r2 = 0 ] || stop "validator exit platform=$r1 wp5=$r2 (OPEN = inconclusive); PR left open. Paste this"
+  grep -qE '^PASS  P16b ' "$HOME/wp6-f039-platform-branch.txt" || stop "P16b did not PASS on the branch"
+  st F039_VAL_OK "$(date -u +%FT%TZ)"
+  for _ in $(seq 1 12); do ms=$(gh api "repos/$R/pulls/$F039_PR" --jq .mergeable_state); [ "$ms" != unknown ] && break; sleep 5; done
+  echo "mergeable_state: $ms (expect clean)"; [ "$ms" = clean ] || stop "PR #$F039_PR mergeable_state=$ms"
+}
+
 case "$MODE" in
 pr)
   echo "== 0 preconditions"
@@ -177,31 +209,36 @@ MD
   url=$(gh pr create -R $R --base main --head $BR --title "docs(wp6): close F-039 on 7 days of scheduled register-daily runs (B-0)" --body "$BODY")
   n=${url##*/}; [[ "$n" =~ ^[0-9]+$ ]] || stop "PR not created ($url)"; echo "PR #$n $url"
   state_init "$HOME/wp6-f039.env" new || stop "cannot create the state file"; st F039_PR "$n"; st F039_HEAD "$sha"
-  echo "== 4 CI on $sha (no stack change: no plan, no apply)"
-  run=$(runof "$sha" pull_request terraform-ci.yml); [ -n "$run" ] || stop "not exactly one terraform-ci run for $sha; PR left open"
-  echo "terraform-ci run=$run (pull_request, head $sha)"; st F039_PR_RUN "$run"
-  watch "$run" || stop "terraform-ci failed; PR left open"
-  cijobs "$run"
-  nl=$(bash scripts/lookup-lint.sh | grep -oE '^PASS  lookup-lint: [0-9]+' | grep -oE '[0-9]+$')
-  ns=$(bash scripts/state-lint.sh | grep -oE '^PASS  state-lint: [0-9]+' | grep -oE '[0-9]+$')
-  f=$(mktemp); bad=0
-  j=$(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name=="changes") | .id')
-  if fetchlog "$j" "$f"; then l=$(grep -oE 'selection: .*' "$f" | head -1); echo "  changes: $l"
-    grep -qF 'apply candidates: []' <<<"$l" || { echo "  changes: apply candidates not empty"; bad=1; }; else bad=1; fi
-  j=$(gh api "repos/$R/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.name=="selftest") | .id')
-  if fetchlog "$j" "$f"; then
-    for t in "${SELFTEST[@]}"; do t=${t/__NLINT__/$nl}; t=${t/__NSTATE__/$ns}
-      grep -qF "$t" "$f" && echo "  selftest: $t" || { echo "  selftest: NOT FOUND: $t"; bad=1; }; done
-  else bad=1; fi; rm -f "$f"; [ $bad = 0 ] || stop "CI evidence incomplete; PR left open"
-  echo "== 5 validators on the branch (about 40 minutes)"
-  val platform branch; r1=$?; echo "  platform-validate exit=$r1 (expect 0)"
-  grep -E '^PASS  P16b ' "$HOME/wp6-f039-platform-branch.txt" | sed 's/^/  /'
-  val wp5 branch; r2=$?; echo "  wp5-validate exit=$r2 (expect 0)"
-  [ $r1 = 0 ] && [ $r2 = 0 ] || stop "validator exit platform=$r1 wp5=$r2 (OPEN = inconclusive); PR left open. Paste this"
-  grep -qE '^PASS  P16b ' "$HOME/wp6-f039-platform-branch.txt" || stop "P16b did not PASS on the branch"
-  st F039_VAL_OK "$(date -u +%FT%TZ)"
-  for _ in $(seq 1 12); do ms=$(gh api "repos/$R/pulls/$n" --jq .mergeable_state); [ "$ms" != unknown ] && break; sleep 5; done
-  echo "mergeable_state: $ms (expect clean)"; [ "$ms" = clean ] || stop "PR #$n mergeable_state=$ms"
+  ciandval "$sha"
+  echo "F039_PR_DONE: PR #$F039_PR at $F039_HEAD; slot evidence re-fetched and equal; NC1 NC2 fail as designed; CI ran no plan/apply; P16b PASS; platform and wp5 PASS on the branch. NOT merged: owner review first."
+  ;;
+update)
+  echo "== 0 preconditions (PR exists; replace this script on the branch after the v1 CI-evidence matcher defect)"
+  (cd "$PKG/files" && sha256sum -c --quiet ../files.sha256) || stop "package files do not match files.sha256"
+  cmp -s "$PKG/wp6-f039.sh" "$PKG/files/scripts/steps/wp6-f039.sh" || stop "package script differs from its repository copy"
+  state_init "$HOME/wp6-f039.env" resume || stop "no state file: run pr first"
+  state_has F039_PR && state_has F039_HEAD && ! state_has F039_VAL_OK || stop "pr not started, or already validated"
+  pre
+  [ "$(git branch --show-current)" = $BR ] && [ "$(git rev-parse HEAD)" = "$F039_HEAD" ] || stop "not on $BR at $F039_HEAD"
+  p=$(gh api "repos/$R/pulls/$F039_PR"); [ "$(jq -r .state <<<"$p")" = open ] && [ "$(jq -r .head.sha <<<"$p")" = "$F039_HEAD" ] || stop "PR #$F039_PR not open at $F039_HEAD"
+  git fetch -q origin || stop "fetch failed"
+  echo "== 1 slot evidence from the GitHub API (re-check)"
+  evidence "$SLOTF"
+  cmp -s "$PKG/files/$SLOTF" "$SLOTF" || stop "package slot file differs from the branch"
+  echo "== 2 fixed script, local checks"
+  cp "$PKG/files/scripts/steps/wp6-f039.sh" scripts/steps/wp6-f039.sh; chmod +x scripts/steps/wp6-f039.sh
+  for f in $FILES; do cmp -s "$PKG/files/$f" "$f" || stop "$f differs from the package"; done
+  local_checks
+  git add scripts/steps/wp6-f039.sh
+  [ "$(git diff --cached --name-only)" = scripts/steps/wp6-f039.sh ] || stop "staged files: $(git diff --cached --name-only | paste -sd' ')"
+  git diff --cached --stat | sed 's/^/  /'
+  echo "== 3 commit, push"
+  git commit -q -m "fix(wp6): B-0 script reads the rendered CI selection line" \
+    -m "pr mode stopped after a correct CI run: it matched 'apply candidates: []', while ci-changed-stacks.sh renders an empty list as 'apply candidates: [ ]'. The check now requires the line to be present and the list to be empty, whitespace ignored. Same class as the F-024 matcher defect (pattern written from assumed text, not the rendered log); Stage A's rendered-log fixtures cover it." \
+    -m "$TRAILER" || stop "commit failed"
+  bash scripts/exemption-diff.sh $BASE | sed 's/^/  /'; [ "${PIPESTATUS[0]}" = 0 ] || stop "exemption-diff against $BASE"
+  git log --oneline -1; git push -q origin $BR || stop "push failed"; sha=$(git rev-parse HEAD); st F039_HEAD "$sha"
+  ciandval "$sha"
   echo "F039_PR_DONE: PR #$F039_PR at $F039_HEAD; slot evidence re-fetched and equal; NC1 NC2 fail as designed; CI ran no plan/apply; P16b PASS; platform and wp5 PASS on the branch. NOT merged: owner review first."
   ;;
 merge)
@@ -237,5 +274,5 @@ merge)
   st F039_DONE "$(date -u +%FT%TZ)"
   echo "F039_MERGE_DONE: PR #$F039_PR merged ($M); push run $run ran no plan/apply; register 50 (34 closed) and platform-validate incl. P16b PASS on main. F-039 closure awaits owner acceptance."
   ;;
-*) stop "usage: bash wp6-f039.sh pr|merge";;
+*) stop "usage: bash wp6-f039.sh pr|update|merge";;
 esac
