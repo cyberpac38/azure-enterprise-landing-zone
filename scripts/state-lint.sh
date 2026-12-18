@@ -17,6 +17,7 @@
 # scripts/state-lint.sh [root]. Exit 0 PASS, 1 FAIL.
 set -uo pipefail
 ROOT=${1:-.}
+. "$(dirname "$0")/lib/evidence.sh" || { echo "FAIL  state-lint: scripts/lib/evidence.sh missing"; exit 1; }
 # rule = "extended regex|what it catches"; the self-test plants every rule from this list (F-045 L2)
 RULES=(
   '(^|[^A-Za-z0-9_])ENVF([^A-Za-z0-9_]|$)|the ENVF state-file variable'
@@ -40,6 +41,7 @@ for f in "$ROOT"/scripts/*.sh "$ROOT"/scripts/lib/*.sh "$ROOT"/scripts/steps/*.s
     m=$(grep -nE -- "$re" <<<"$body" | head -3 | cut -d: -f1 | paste -sd,)
     [ -n "$m" ] && bad="$bad $rel:[$what, lines $m -> use scripts/lib/step-state.sh]"; done
 done
-[ "$n" -gt 0 ] || { echo "FAIL  state-lint: no scripts scanned under $ROOT"; exit 1; }
-[ -z "$bad" ] && { echo "PASS  state-lint: $n scripts, ${#RULES[@]} rules; workflow state only through scripts/lib/step-state.sh"; exit 0; }
-echo "FAIL  state-lint:$bad"; exit 1
+ne=$(grep -c . <<<"$EXEMPT")  # Stage A (F-051): the record says how much was scanned; 0 scanned is FAIL
+[ "$n" -gt 0 ] || { ev_emit state-lint scanned=0 rules="${#RULES[@]}" exempt="$ne" result=FAIL; echo "FAIL  state-lint: no scripts scanned under $ROOT"; exit 1; }
+[ -z "$bad" ] && { ev_emit state-lint scanned="$n" rules="${#RULES[@]}" exempt="$ne" result=PASS; echo "PASS  state-lint: $n scripts, ${#RULES[@]} rules; workflow state only through scripts/lib/step-state.sh"; exit 0; }
+ev_emit state-lint scanned="$n" rules="${#RULES[@]}" exempt="$ne" result=FAIL; echo "FAIL  state-lint:$bad"; exit 1

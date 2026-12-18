@@ -1,0 +1,8 @@
+id	mode	kind	need	spec	criterion
+BS1	bootstrap	obligation	mandatory	by=wp6-assure-a.tsv:P1,wp6-assure-a.tsv:P6	every existing CI selftest check passes locally before push and in CI, PASS lines kept
+BS2	bootstrap	obligation	mandatory	by=wp6-assure-a.tsv:NC1,wp6-assure-a.tsv:NC2,wp6-assure-a.tsv:NC3,wp6-assure-a.tsv:NC4	each mode has a negative control whose expected FAIL or OPEN is observed
+BS3	bootstrap	obligation	mandatory	by=wp6-assure-a.tsv:P3,wp6-assure-a.tsv:M2	the run is bound to the exact commit (40 characters) and event
+BS4	bootstrap	obligation	mandatory	by=build:sensitive-scan,wp6-assure-a.tsv:P7	build-side scan of every delivered file: 0 emails, phones, GUID values, with a planted positive control detected; P15c after push
+BS5	bootstrap	obligation	mandatory	by=wp6-assure-a-verify.tsv:V1,wp6-assure-a-verify.tsv:V2A,wp6-assure-a-verify.tsv:V3N,wp6-assure-a-verify.tsv:V4,wp6-assure-a-verify.tsv:V5	owner-run independent verification V1-V5 all PASS on a fresh clone of main
+BS6	bootstrap	obligation	mandatory	by=stage:B,stage:C	Stage B gate, ShellCheck, pre-push scanner and Stage C control-diff are run on the B-0, A and R scripts; results in docs/validation/bootstrap-retro.tsv; a FAIL reopens the stage and adds a register row
+BS7	bootstrap	obligation	mandatory	by=owner:report-wording	the stage report says "bootstrap assurance (BS1-BS6)", never "full framework assurance", until BS6 is complete

@@ -17,4 +17,7 @@ chk "stdin left open refused"   fail "$(mut stdin 's#< /dev/null##g')"
 chk "unbuffered sed missing"    fail "$(mut sedu 's#sed -u#sed #g')"
 chk "pipefail missing refused"  fail "$(mut pf 's#set -uo pipefail#set -u#g')"
 mkdir -p "$T/empty"; chk "empty directory refused" fail "$T/empty"
-[ $bad = 0 ] && echo "PASS  step-lint self-test: 1 pass case, 7 failure cases refused" || { echo "FAIL  step-lint self-test"; exit 1; }
+# Stage A (F-051): the lint states what it scanned; an empty scan records scanned=0 result=FAIL
+out=$(bash scripts/step-lint.sh 2>&1); grep -qE "^EVIDENCE step-lint scanned=[1-9][0-9]* rules=7 result=PASS$" <<<"$out" && echo "ok    record: scanned > 0, rules, PASS" || { echo "FAIL  record missing: $out"; bad=1; }
+out=$(bash scripts/step-lint.sh "$T/empty" 2>&1); grep -qE "^EVIDENCE step-lint scanned=0 .*result=FAIL$" <<<"$out" && echo "ok    record: empty scan gives scanned=0 result=FAIL" || { echo "FAIL  empty-scan record: $out"; bad=1; }
+[ $bad = 0 ] && echo "PASS  step-lint self-test: 1 pass case, 7 failure cases refused, scan record checked" || { echo "FAIL  step-lint self-test"; exit 1; }

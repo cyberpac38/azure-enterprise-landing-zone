@@ -60,6 +60,8 @@ jobs:
       - name: Plan summary and compare self-test
         run: bash scripts/tests/plan-tools.test.sh
       - name: Findings register check (WP5 F-019; fails on a lapsed review or expiry)
+        env:
+          REGISTER_RECORD: "1" # Stage A: print the EVIDENCE register record first (rows, exemptions, justifications)
         run: bash scripts/register-check.sh
       - name: Findings register check self-test
         run: bash scripts/tests/register-check.test.sh
@@ -76,7 +78,13 @@ jobs:
       - name: Lint exemptions are a governed exception, and self-test (WP6 Step 6, F-050)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          # Stage A (F-051, DC1): the record names the event and the compared head; a manual dispatch has no base and
+          # reports NOT_APPLICABLE, which no contract accepts as PASS
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash scripts/exemption-diff.sh "$BASE_SHA" && bash scripts/tests/exemption-diff.test.sh
+      - name: Evidence contracts, completion gate and evidence-lint self-tests (WP6 Stage A, F-051, F-052)
+        run: bash scripts/evidence-lint.sh && bash scripts/tests/evidence.test.sh && bash scripts/tests/evidence-lint.test.sh && bash scripts/tests/gh-lookups.test.sh
 
   static:
     name: static (${{ matrix.stack }})
@@ -283,12 +291,16 @@ jobs:
           run_id=$(gh api "repos/$REPO/actions/workflows/terraform-ci.yml/runs?event=pull_request&head_sha=$pr_head&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
           [ -n "$run_id" ] || { echo "::error::No successful PR run for head $pr_head."; exit 1; }
           echo "Reviewed plan comes from PR run $run_id (head $pr_head)."
+          # Stage A: plan-compare.sh names the reviewed run and commit in its EVIDENCE record
+          { echo "REVIEWED_RUN=$run_id"; echo "REVIEWED_SHA=$pr_head"; } >> "$GITHUB_ENV"
           gh run download "$run_id" -R "$REPO" -n "plan-summary-$STACK" -D "$RUNNER_TEMP/pr" \
             || { echo "::error::PR run $run_id has no plan summary for $STACK."; exit 1; }
       - name: init
         run: terraform init -input=false -no-color 2>&1 | bash "$GITHUB_WORKSPACE/scripts/ci-mask.sh"
       - name: Plan on main and compare with the reviewed plan
         id: compare
+        env:
+          MAIN_SHA: ${{ github.sha }} # Stage A: the main commit named in the plan-compare EVIDENCE record
         run: |
           set +e
           terraform plan -input=false -no-color -detailed-exitcode -out=tfplan > plan.log 2>&1

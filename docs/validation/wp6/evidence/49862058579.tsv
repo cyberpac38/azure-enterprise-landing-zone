@@ -1,0 +1,11 @@
+key	value	source
+run	49862058579	terraform-ci run on main, selftest job (GitHub Actions)
+head	e33c66c6d74051696faed7961a584f3f01f93146	the run head_sha (owner read-back 2026-12-16)
+base	f9dbdca94d6d7f92e08022d80100ce267fdd8a93	the base named in the step output "31 exemptions added since f9dbdca"; equals git rev-parse e33c66c^
+base_is_parent_of_head	yes	git rev-parse e33c66c^ = f9dbdca94d6d7f92e08022d80100ce267fdd8a93 (rechecked in the Stage A build 2026-12-18)
+base_rows	0	docs/validation/lint-exemptions.tsv does not exist at f9dbdca (git show fails: path not in commit)
+head_rows	31	git show e33c66c:docs/validation/lint-exemptions.tsv, data rows
+added	31	31 - 0; matches the step output line
+step_output	PASS  exemption-diff: 31 exemptions added since f9dbdca, each under a new finding	the rendered log line, kept in scripts/tests/fixtures/rendered/selftest-49862058579.log
+record_line	absent	the step predates Stage A and printed no EVIDENCE line; the gate therefore answers OPEN for this run (evidence.test.sh, NC2, V1), not PASS
+accepted_because	base, head and counts were verified by hand from git and the log on 2026-12-16 and accepted by the owner on that basis	this file is that record; it is not re-derived and it is not a PASS of the new gate

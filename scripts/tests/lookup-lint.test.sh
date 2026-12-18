@@ -27,6 +27,9 @@ tree; cp "$T/r/scripts/steps/wp6-new.sh" "$T/r/scripts/steps/wp6-step5.sh"; echo
 chk "exempt record (wp6-step5.sh) skipped" pass "$T/r"
 chk "exempt record scanned when exemptions are lifted" fail "$T/r" LOOKUP_LINT_NO_EXEMPT=1
 mkdir -p "$T/empty"; chk "nothing to scan refused" fail "$T/empty"
+# Stage A (F-051): the lint states what it scanned; an empty scan records scanned=0 result=FAIL
+out=$(bash scripts/lookup-lint.sh 2>&1); grep -qE "^EVIDENCE lookup-lint scanned=[1-9][0-9]* rules=${#RULES[@]} exempt=[0-9]+ result=PASS$" <<<"$out" && echo "ok    record: scanned > 0, rules, exempt, PASS" || { echo "FAIL  record missing: $out"; bad=1; }
+out=$(bash scripts/lookup-lint.sh "$T/empty" 2>&1); grep -qE "^EVIDENCE lookup-lint scanned=0 .*result=FAIL$" <<<"$out" && echo "ok    record: empty scan gives scanned=0 result=FAIL" || { echo "FAIL  empty-scan record: $out"; bad=1; }
 # real copies: with exemptions lifted, the lint must name the Step 5 scripts that copied the parent lookup
 out=$(LOOKUP_LINT_NO_EXEMPT=1 bash scripts/lookup-lint.sh 2>&1)
 for f in wp6-step5.sh wp6-step5a.sh wp6-step5d.sh wp6-step5f1.sh; do

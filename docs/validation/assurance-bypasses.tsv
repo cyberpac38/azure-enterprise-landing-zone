@@ -1,0 +1,8 @@
+bypass	enforcement_now	detection	planned	owner	review_date
+a historical (exempt) step script is run manually	none technically; its own DONE guard refuses a repeat	an edit of an exempt file fails exemption-diff (F-050 rule 3)	Stage B: assure.sh run refuses exempt paths	owner	2027-03-08
+a new step script is run directly without the authoring gate	none before Stage B	evidence-lint in CI after push	Stage B: receipt check in as_init	owner	2027-03-08
+a manual git push of a change	none	P15c after push; Assured-By trailer check (Stage B)	Stage B: pre-push scan in as_push	owner	2027-03-08
+secrets or identifiers in CI log content	masking (scripts/ci-mask.sh)	P15d, P15e	Stage E: behavioural mask tests	owner	2027-03-08
+the owner accepts a stage on its token alone, without V1-V5	process only	the V ledger is missing from the acceptance message	none (owner control)	owner	2027-03-08
+output or a transcript written outside ev_transcript (a path held in a variable, a multi-line redirect)	evidence-lint E7 for tee, > and >> to a literal home path only	review; ev_done reads only the run directory, so such a file is never evidence	Stage B: as_init owns the transcript	owner	2027-03-08
+a completion token assembled at run time, a log fetch spelled differently, or a multi-line "{ ...; } || stop"	evidence-lint E1, E3, E6 are text rules and miss these	ev_done is the only path to a token that a contract accepts; review	Stage B: ShellCheck and the gate; Stage C control-diff	owner	2027-03-08

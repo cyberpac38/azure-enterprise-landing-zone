@@ -1,0 +1,22 @@
+#fixture: run 49360257497 (push to main bb78aae; job apply (20-alz-core)). Real job-log API lines pasted by the owner on
+#fixture: 2026-12-14 18:36Z and 18:40Z (escapes removed, GUIDs masked): selected lines of 538-554 and 578-640, incl. the next
+#fixture: step's group. A whole-log search for "AuthorizationFailed" matched the module's retry setting in the plan output
+#fixture: (line 540) and printed a false D2_FAILED; the real refusal is a 400 BadRequest on the apply.
+2026-12-14T18:30:58.1824841Z       + retry                     = {
+2026-12-14T18:30:58.1825208Z           + error_message_regex  = [
+2026-12-14T18:30:58.1825749Z               + "AuthorizationFailed",
+2026-12-14T18:30:58.1826217Z             ]
+2026-12-14T18:30:58.1826504Z           + interval_seconds     = 10
+2026-12-14T18:30:58.1830192Z Plan: 1 to add, 0 to change, 0 to destroy.
+2026-12-14T18:31:00.1517836Z Plan on main matches the reviewed PR plan (1 change(s)).
+2026-12-14T18:31:11.0281269Z module.alz.azapi_resource.subscription_placement["online"]: Creating...
+2026-12-14T18:31:11.0281773Z Error: Failed to create/update resource
+2026-12-14T18:31:11.0285480Z RESPONSE 400: 400 Bad Request
+2026-12-14T18:31:11.0285696Z ERROR CODE: BadRequest
+2026-12-14T18:31:11.0287876Z     "message": "Permission to write and delete on resources of type 'Microsoft.Authorization/roleAssignments' is required on the subscription or its ancestors.",
+2026-12-14T18:31:11.0299877Z ##[error]Process completed with exit code 1.
+2026-12-14T18:31:11.0342306Z ##[group]Run rm -f tfplan
+2026-12-14T18:31:11.0342564Z rm -f tfplan
+2026-12-14T18:31:11.0371185Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-14T18:31:11.0377526Z ##[endgroup]
+2026-12-14T18:31:11.0524373Z Post job cleanup.

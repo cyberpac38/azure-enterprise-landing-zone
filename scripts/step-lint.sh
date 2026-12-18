@@ -7,6 +7,7 @@
 # Usage (repository root): bash scripts/step-lint.sh [dir]   Exit 0 PASS, 1 FAIL.
 set -uo pipefail
 D=${1:-scripts/steps}; n=0; bad=""
+. "$(dirname "$0")/lib/evidence.sh" || { echo "FAIL  step-lint: scripts/lib/evidence.sh missing"; exit 1; }
 REQ=('set -uo pipefail' 'sed -u' '<guid>/g' '<email>/g' '<phone>/g' '< /dev/null' 'PIPESTATUS[0]')
 for f in "$D"/*.sh; do
   [ -f "$f" ] || continue; n=$((n+1)); miss=""
@@ -14,6 +15,7 @@ for f in "$D"/*.sh; do
   bash -n "$f" 2>/dev/null || miss="$miss [syntax]"
   [ -z "$miss" ] || bad="$bad $(basename "$f"):$miss;"
 done
-[ "$n" -gt 0 ] || { echo "FAIL  step-lint: no step scripts in $D"; exit 1; }
-[ -z "$bad" ] && { echo "PASS  step-lint: $n step scripts mask GUIDs, emails and phones at the outer pipe, close stdin, use pipefail"; exit 0; }
-echo "FAIL  step-lint:$bad"; exit 1
+# Stage A (F-051): the record says how much was scanned; 0 scanned is FAIL
+[ "$n" -gt 0 ] || { ev_emit step-lint scanned=0 rules="${#REQ[@]}" result=FAIL; echo "FAIL  step-lint: no step scripts in $D"; exit 1; }
+[ -z "$bad" ] && { ev_emit step-lint scanned="$n" rules="${#REQ[@]}" result=PASS; echo "PASS  step-lint: $n step scripts mask GUIDs, emails and phones at the outer pipe, close stdin, use pipefail"; exit 0; }
+ev_emit step-lint scanned="$n" rules="${#REQ[@]}" result=FAIL; echo "FAIL  step-lint:$bad"; exit 1

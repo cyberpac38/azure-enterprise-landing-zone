@@ -1,0 +1,17 @@
+id	mode	kind	need	spec	criterion
+V1	v1,report	negative_control	mandatory	expect=OPEN;token=SA_V1	real run 49862058579 (pre-Stage-A, its step printed PASS): the M4 rule gives OPEN; the PASS line is read first, so OPEN is not an unreadable log
+V2R	v2,report	run_bind	mandatory	event=push;head=@SV_MERGE;workflow=.github/workflows/terraform-ci.yml	the Stage A push run, found from the commit that added scripts/lib/evidence.sh (not from the Stage A state file)
+V2A	v2,report	negative_control	mandatory	expect=FAILED;token=SA_V2A	that run judged with base = f9dbdca gives FAILED
+V2B	v2,report	negative_control	mandatory	expect=FAILED;token=SA_V2B	that run judged with base = head gives FAILED
+V2C	v2,report	cmd	mandatory	rc=0;has=SA_V2C_DONE	positive control: the same run judged with the true parent gives DONE
+V3A	v3,report	cmd	mandatory	rc=0;has=V3-pre a: plan and apply if: blocks and environment equal the pinned text	workflow conditions on main byte-equal to the pinned baseline
+V3B	v3,report	cmd	mandatory	rc=0;has=V3-pre b: plan :pull_request x1, apply :environment:production x1	federated credentials: exactly 1 each, suffix only printed
+V3C	v3,report	cmd	mandatory	rc=0;has=V3-pre c: 0 pending deployments, 0 queued or running terraform-ci runs	nothing pending before the dispatch
+V3R	v3,report	run_bind	mandatory	event=workflow_dispatch;head=@SV_MAIN;workflow=.github/workflows/terraform-ci.yml	exactly 1 dispatch run on main HEAD
+V3W	v3,report	cmd	mandatory	rc=0;has=V3 watch: no plan or apply job ran, no pending deployment, no new production deployment;not=CANCELLED	watched to completion with no stop condition
+V3J	v3,report	job_steps	mandatory	job=^(plan|apply) \(;conclusion=skipped	plan and apply jobs skipped
+V3X	v3,report	evidence	if:dispatch-no-base	control=exemption-diff;base=@SV_MAIN;head=@SV_MAIN;result=NOT_APPLICABLE	dispatch record: NOT_APPLICABLE with base = head = main HEAD (allowed here only by the reviewed rule)
+V3N	v3,report	negative_control	mandatory	expect=OPEN;token=SA_V3N	a mandatory row that needs that record gives OPEN
+V4	v4,report	cmd	mandatory	rc=0;has=V4 refused E1;has=V4 refused E2;has=V4 refused E3;has=V4 refused E4;has=V4 refused E6;has=V4 refused E7;has=V4 positive control: the compliant generated script passes	scripts generated at run time, one per rule, each refused with its rule id; a compliant one passes
+V5	v5,report	cmd	mandatory	rc=0;has=V5 positive control: the unmodified copy completes;has=V5 every deletion gave SA_V5_OPEN	Stage A merge ledger copy: deleting any one evidence item turns the result OPEN
+V6	v6	cmd	mandatory	rc=0;has=V6 refused	optional: the owner's own planted defect is refused

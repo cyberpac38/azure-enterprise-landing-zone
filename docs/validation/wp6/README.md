@@ -276,3 +276,62 @@ equivalent to full framework assurance. It is one of the 21 approved evidence-li
 and Stage B's gate and Stage C's control-diff are run on it retrospectively (BS6); a failure reopens this closure. Stage R
 replaces the dated `scripts/steps/wp6-step0c.sh` C2 check with `scripts/diag/schedule-slots.sh` and re-points F-039's
 detection method to it.
+
+## Engineering assurance Stage A: evidence contracts and the completion gate (ADR-0006, F-051, F-052, F-053)
+
+The owner approved the Stage A design for build on 2026-12-18 (43 files: 26 created, 17 modified). Stage A puts L3 of
+ADR-0006 in place: a step is done only when every row of its reviewed contract (`docs/validation/contracts/`) is verified
+from evidence the step retrieved itself; `scripts/lib/evidence.sh` `ev_done` re-evaluates every row and alone prints the
+token. Reference: [`docs/validation/evidence-contracts.md`](../evidence-contracts.md). Lessons and defect classes:
+[WP6-LL-002](../../../evidence/lessons-learned/WP6-LL-002-ENGINEERING-ASSURANCE.md).
+
+| Control | Where | Proves |
+|---|---|---|
+| `ev_done` over `wp6-assure-a.tsv` | `scripts/steps/wp6-assure-a.sh` | the stage's own delivery (P1-P12, NC1-NC3; M1-M7, NC4) |
+| EVIDENCE records | exemption-diff, plan-compare, step/lookup/state/evidence-lint, register-check (`REGISTER_RECORD=1`) | what each control compared or scanned; 0 scanned is FAIL; base = head is FAIL; dispatch is NOT_APPLICABLE |
+| evidence-lint E1-E7 | CI selftest | new step scripts finish only through `ev_done` and read CI evidence only through `scripts/lib/gh-lookups.sh` |
+| exemption justifications | register-check (CI, daily) | each of the 52 exemption rows has its 8 fields; the 21 evidence-lint rows are the approved list (P9, M7) |
+| independent verification V1-V6 | `scripts/steps/wp6-assure-a-verify.sh` | real-data OPEN and FAIL cases, a live dispatch, generated scripts, ledger deletions (owner-run, after merge) |
+
+Run 49862058579 (2026-12-16) predates the records; its verified facts are kept in
+[`evidence/49862058579.tsv`](evidence/49862058579.tsv). The new gate answers OPEN for that run, by design.
+
+### Item 8: the plan jobs are read-only and the production approvals cannot authorise a resource change
+
+Stage A changes `.github/workflows/terraform-ci.yml`, so `ci-changed-stacks.sh` selects all 5 stacks: the PR runs 5 plan
+jobs and the merge's push run 4 apply jobs (00-bootstrap is never applied by CI), each behind a `production` approval.
+These are the barriers, from the workflow as merged and from the live identity checks:
+
+| # | Barrier | Evidence (machine-checked) |
+|---|---|---|
+| 1 | Plan jobs run only on `pull_request` from this repository; never on push or dispatch | `if:` text, P12 B2 (pr and merge), V3-pre a (pinned text, before the live dispatch) |
+| 2 | Plan jobs have no environment and only `contents: read`, `id-token: write`; workflow default `permissions: {}` | P12 B1, B3 |
+| 3 | Plan jobs sign in as the plan identity, which holds exactly Reader at mg-alz and subscription 1, Reader on subscription 2 and Storage Blob Data Reader on the state account: Azure refuses any write | P12 B4; platform-validate P9 and P25c (exact role sets, live) in rows P7 and M6 |
+| 4 | Its federated credential accepts only the `:pull_request` subject; the apply identity's only `:environment:production` | V3-pre b (live, suffix only printed) |
+| 5 | `terraform plan -lock=false` (no state lock write); no `terraform apply` in the plan job; the plan file is deleted and only the ID-free summary is uploaded | P12 B5, B6 |
+| 6 | Apply jobs run only on a push to main after selftest and static succeed, in environment `production` (required reviewer) | P12 B7; V3-pre a |
+| 7 | The apply job re-plans on main and `plan-compare.sh` compares that plan's summary with the summary reviewed on the merged PR; a difference stops the job before the apply step | P12 B8, B9; plan-tools self-test; the plan-compare EVIDENCE record |
+| 8 | The apply step runs only when the compared plan has changes (`rc == '2'`) and applies exactly that saved plan | P12 B8 |
+| 9 | P5 requires "No changes." exactly once and no "Plan:" line in each of the 5 PR plans, so every reviewed summary is empty | row P5 (live log regions of the 5 plan steps) |
+
+What an approval can therefore do in this merge: start a job that plans on main and compares. If main's plan has any
+resource change (`create`, `update`, `delete`, replace, `forget`), the summary is not empty and differs from the empty
+reviewed one: the job stops before the apply step. If main's plan has no change, `rc` is 0 and the apply step is
+skipped. Row M3 checks afterwards, from the jobs API, that all 4 apply jobs ran the compare and **skipped** the apply step.
+
+Residual, stated precisely: `plan-summary.sh` lists resource changes only (`no-op` and `read` are dropped). A plan whose
+only differences are output values, or state-only operations that show as `no-op` (an `import` or `moved` block), has an
+empty summary and `rc` 2, so the apply step would run and write state. No Azure resource can change that way, Stage A
+adds no `.tf` change, and P5 would already have failed on the PR for such a plan ("No changes." absent). Row M3 fails
+if the apply step ran. Approve the 4 deployments only during the `merge` mode of `wp6-assure-a.sh`; reject any other
+"Review deployments" request (V3).
+
+### Owner steps (each needs the owner's own command; nothing runs automatically)
+
+1. `pr` (about 55 min): `bash ~/wp6-stage-a/wp6-assure-a.sh pr` from the repository root, then paste the output.
+2. Owner review of the pr evidence. An OPEN validator: `revalidate` (no commit).
+3. `merge` with the owner's authorization: `WP6_SA_GO=merge-<PR> bash ~/wp6-stage-a/wp6-assure-a.sh merge`.
+4. Independent verification on a fresh clone of main: `v1`, `v2`, `v4`, `v5`, `v3` (live dispatch, only with
+   `WP6_SV_V3_GO=dispatch` after V3-pre passes), optional `v6`, then `report`.
+5. Stage A acceptance request with the evidence list of the bootstrap contract (section 12). F-051 stays planned until
+   Stage R.

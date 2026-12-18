@@ -25,6 +25,18 @@ o=$(bash "$here/plan-compare.sh" "$t/want" "$t/diff" 2>&1); rc=$?
 [ $rc -eq 1 ] && grep -q "differs from the plan reviewed" <<<"$o" && ok "compare: mismatch -> blocked" || ko "compare: mismatch rc=$rc"
 o=$(bash "$here/plan-compare.sh" "$t/missing" "$t/got" 2>&1); rc=$?
 [ $rc -eq 1 ] && grep -q "No reviewed plan summary" <<<"$o" && ok "compare: missing PR summary -> blocked" || ko "compare: missing rc=$rc"
+# Stage A record: what was compared, on every outcome; values from the apply job env, "unset" when absent
+A40=$(printf 'a%.0s' {1..40}); B40=$(printf 'b%.0s' {1..40})
+o=$(STACK=10-management REVIEWED_RUN=123 REVIEWED_SHA=$A40 MAIN_SHA=$B40 bash "$here/plan-compare.sh" "$t/want" "$t/got" 2>&1)
+[ "$(grep -c '^EVIDENCE plan-compare ' <<<"$o")" = 1 ] && grep -qx "EVIDENCE plan-compare stack=10-management reviewed_run=123 reviewed_sha=$A40 main_sha=$B40 reviewed_changes=3 main_changes=3 result=PASS" <<<"$o" \
+  && ok "compare record: one line, identities and counts, result=PASS" || ko "compare record pass: $o"
+o=$(bash "$here/plan-compare.sh" "$t/want" "$t/diff" 2>&1)
+grep -qx 'EVIDENCE plan-compare stack=unset reviewed_run=unset reviewed_sha=unset main_sha=unset reviewed_changes=3 main_changes=[0-9]* result=FAIL' <<<"$o" \
+  && ok "compare record on a difference: result=FAIL, absent identities written as unset" || ko "compare record diff: $o"
+o=$(bash "$here/plan-compare.sh" "$t/missing" "$t/got" 2>&1)
+grep -q 'reviewed_changes=unset main_changes=3 result=FAIL' <<<"$o" && ok "compare record when the reviewed summary is missing: result=FAIL" || ko "compare record missing: $o"
+o=$(bash "$here/plan-compare.sh" "$t/e1" "$t/e2" 2>&1)
+grep -q 'reviewed_changes=0 main_changes=0 result=PASS' <<<"$o" && ok "compare record for two empty summaries: 0 and 0 (the Stage A merge case)" || ko "compare record empty: $o"
 m=$(printf 'id 0b1f6471-1bf0-4dda-aec3-111122223333 [id=%s]\n' "$(printf 'x%.0s' {1..48})" | bash "$here/ci-mask.sh")
 [ "$m" = "id <guid> [id=<masked>]" ] && ok "mask: GUID and base64 id" || ko "mask: got '$m'"
 rm -rf "$t"; echo "$((n-f))/$n passed"; [ $f -eq 0 ]
