@@ -44,19 +44,22 @@ MODE=${1:-}; R=$(ev_conf LZ_REPO); BR=feat/wp6-assure-a-evidence-contracts
 BASE=33168f5016164e3d18d95d009b38a77e313cc950       # main after B-0 (F-039 closed)
 F9=f9dbdca94d6d7f92e08022d80100ce267fdd8a93         # a wrong base, for NC1 and the verify script's V2A
 E33=e33c66c6d74051696faed7961a584f3f01f93146        # head of run 49862058579 (pre-Stage-A, no record)
-OLD_RUN=49862058579; NJUST=52
+OLD_RUN=49862058579; OLD_ATT=1; NJUST=52
 STACKS="00-bootstrap 10-management 20-alz-core 30-connectivity 40-landing-zones"
 # the 21 evidence-lint exemptions approved by the owner (A-2, 2026-12-17; final package section 6). Not read from the TSV:
 # P9 compares the TSV with this list, so a changed list is a FAIL, not a new expectation.
 APPROVED="wp6-f039 wp6-step0 wp6-step0b wp6-step0c wp6-step1 wp6-step2 wp6-step2r wp6-step3a wp6-step3b-diag wp6-step3b
 wp6-step3c wp6-step4 wp6-step4a wp6-step5 wp6-step5a wp6-step5d wp6-step5e wp6-step5f1 wp6-step6 wp6-step6a wp6-step6s"
-# fixture | run | jobs (comma list) for P11: every stored line must occur in the live log of its run
-FIXTURES="apply-49360257497.log|49360257497|apply (20-alz-core)
-changes-50130578570.log|50130578570|changes
-f024-49643402510.log|49643402510|plan (40-landing-zones)
-f024-49645213751.log|49645213751|plan (40-landing-zones)
-selftest-49862058579.log|49862058579|selftest
-selftest-50155510397.log|50155510397|changes,selftest"
+# fixture | run | attempt | commit | jobs (comma list) for P11: every stored line must occur in the live log of that run
+# ATTEMPT, read from the job the API reports with exactly that attempt and commit (S-16: 49360257497 and 49645213751 were
+# re-run and their failure lines exist only in attempt 1; owner check 2026-12-18 18:49Z). Attempts and commits below
+# were read from GitHub by the owner on 2026-12-18 (19:14Z: all 6 fixture jobs are attempt 1 at these commits; 49360257497 and 49645213751 also have a successful attempt 2), not assumed.
+FIXTURES="apply-49360257497.log|49360257497|1|bb78aae539312e3c7556d3ba5116edfb58945d52|apply (20-alz-core)
+changes-50130578570.log|50130578570|1|85d2416406e347b4f07fbbf53632c30f2589fae1|changes
+f024-49643402510.log|49643402510|1|fe4c927d344289cb4725f763b567eaa63e2a31a6|plan (40-landing-zones)
+f024-49645213751.log|49645213751|1|9c5e05bbf0344cb3a35355acaf14faf171971262|plan (40-landing-zones)
+selftest-49862058579.log|49862058579|1|e33c66c6d74051696faed7961a584f3f01f93146|selftest
+selftest-50155510397.log|50155510397|1|9ba265d5bd8dfb6ca843bfb884c0a1e47a595982|changes,selftest"
 AID=anthropic.com  # split so that this tracked file holds no email address (P15c)
 TRAILER="Co-Authored-By: Claude Opus 5.5 <noreply@${AID}>
 Claude-Session: https://claude.ai/code/session_013aadWTy7CUUM4Er5AX5ddF"
@@ -136,18 +139,24 @@ plans(){ # RUN OUT: "::ev-section <stack>" + the plan step's output, for each of
     if j=$(gh_job_id "$run" "plan ($s)") && gh_log "$j" "$o.$s"; then gh_log_region "$o.$s" 'terraform plan -lock=false' >> "$o" || echo "::ev-unreadable plan step of $s" >> "$o"
     else echo "::ev-unreadable job plan ($s)" >> "$o"; fi; done; }
 fixtures(){ # P11
-  local f run jobs j n=0 cmp=0 src=0 bad=0 opn=0 got miss l all
-  while IFS='|' read -r f run jobs; do [ -n "$f" ] || continue; n=$((n + 1)); all=$(W "fx-$run-$n"); : > "$all"; got=0; miss=0
+  local f run att sha jobs j n=0 cmp=0 bad=0 opn=0 got miss idf l all
+  while IFS='|' read -r f run att sha jobs; do [ -n "$f" ] || continue; n=$((n + 1)); all=$(W "fx-$run-$n"); : > "$all"; got=0; miss=0; idf=0
+    grep -q "^#fixture: run $run attempt $att commit $sha " "scripts/tests/fixtures/rendered/$f" \
+      || { echo "  $f: header does not name run $run attempt $att commit $sha (OPEN: identity not established)"; opn=1; continue; }
     IFS=',' read -ra js <<<"$jobs"
-    for j in "${js[@]}"; do if l=$(gh_job_id "$run" "$j") && gh_log "$l" "$all.part"; then ev_mask < "$all.part" >> "$all"; got=$((got + 1)); fi; done
-    if [ "$got" = 0 ]; then echo "  $f: pasted-source (run $run: log not served; recorded, not re-verified)"; src=$((src + 1)); continue; fi
-    [ "$got" = "${#js[@]}" ] || { echo "  $f: only $got of ${#js[@]} job logs readable (OPEN)"; opn=1; continue; }
+    for j in "${js[@]}"; do
+      if ! l=$(gh_job_bound "$run" "$j" "$att" "$sha" 2> "$all.why"); then echo "  $f: $(cat "$all.why") (OPEN)"; idf=1; continue; fi
+      if gh_log "$l" "$all.part"; then ev_mask < "$all.part" >> "$all"; got=$((got + 1)); fi; done
+    [ "$idf" = 0 ] || { opn=1; continue; }   # identity not established: never compared
+    # every job log of the bound attempt must be read; an empty or unreadable log is OPEN, never counted (S-17: it was
+    # counted as "pasted-source", so a failed read passed as checked)
+    [ "$got" = "${#js[@]}" ] || { echo "  $f: only $got of ${#js[@]} job logs readable in run $run attempt $att (OPEN)"; opn=1; continue; }
     while IFS= read -r l; do case "$l" in '#fixture:'*|'##[group]'*|'##[endgroup]'*|'') continue;; esac
       l=$(gh_norm <<<"$l"); grep -qF -- "$l" "$all" || { echo "  fixture line not found: $f: ${l:0:140}"; miss=$((miss + 1)); }
     done < "scripts/tests/fixtures/rendered/$f"
-    [ "$miss" = 0 ] && { echo "  $f: every stored line found in run $run"; cmp=$((cmp + 1)); } || bad=1; done <<<"$FIXTURES"
-  echo "fixtures: $((cmp + src)) of $n checked ($cmp compared line by line, $src pasted-source)"
-  [ $bad = 0 ] || return 1; [ $opn = 0 ] || return 2; [ "$((cmp + src))" = 6 ]; }
+    [ "$miss" = 0 ] && { echo "  $f: every stored line found in run $run attempt $att"; cmp=$((cmp + 1)); } || bad=1; done <<<"$FIXTURES"
+  echo "fixtures: $cmp of $n checked (each compared line by line with its bound job log)"
+  [ $bad = 0 ] || return 1; [ $opn = 0 ] || return 2; [ "$cmp" = 6 ]; }
 jobblock(){ awk -v j="  $1:" '$0 == j {p = 1; print; next} p && /^  [a-z][a-z-]*:$/ {exit} p' .github/workflows/terraform-ci.yml; }
 barriers(){ # P12 / M7 (item 8): the workflow text that makes plan jobs read-only and approvals unable to change resources
   local pl ap n=0 k=0
@@ -167,7 +176,7 @@ barriers(){ # P12 / M7 (item 8): the workflow text that makes plan jobs read-onl
   chk "apply signs in as the apply identity; plan-compare refuses a difference" 'grep -q "ARM_CLIENT_ID: \${{ secrets.AZURE_CLIENT_ID_APPLY }}" <<<"$ap" && grep -q "Not applying" scripts/plan-compare.sh'
   echo "safety barriers: $k of $n hold"; [ "$k" = 9 ] && [ "$n" = 9 ]; }
 old_region(){ # the exemption-diff step region of the real pre-Stage-A run; proves the log was read (its PASS line)
-  local j; j=$(gh_job_id "$OLD_RUN" selftest) || { echo "run $OLD_RUN selftest job unreadable"; return 2; }
+  local j; j=$(gh_job_bound "$OLD_RUN" selftest "$OLD_ATT" "$E33") || { echo "run $OLD_RUN attempt $OLD_ATT selftest job not bound"; return 2; }
   gh_log "$j" "$(W old.log)" || return 2
   gh_log_region "$(W old.log)" 'bash scripts/exemption-diff.sh' > "$(W old.region)" || return 2
   grep -q '^PASS  exemption-diff: 31 exemptions added since f9dbdca' "$(W old.region)" || { echo "old PASS line not found: log not read as expected"; return 2; }

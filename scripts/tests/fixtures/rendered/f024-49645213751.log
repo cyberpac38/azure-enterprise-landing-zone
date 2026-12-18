@@ -1,4 +1,4 @@
-#fixture: run 49645213751 (PR #40 pull_request after the v2 fix; job plan (40-landing-zones)). Only the text the v2
+#fixture: run 49645213751 attempt 1 commit 9c5e05bbf0344cb3a35355acaf14faf171971262 (PR #40 pull_request after the v2 fix; job plan (40-landing-zones)). Only the text the v2
 #fixture: script extracted was pasted (2026-12-15 20:58Z): "F-024: 40-landing-zones has no state yet". The rest of the
 #fixture: line is not reproduced here because it was not seen; the prefix "##[error]" is GitHub's rendering of ::error::
 #fixture: (proven by run 49643402510).

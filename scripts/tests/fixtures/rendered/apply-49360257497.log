@@ -1,4 +1,4 @@
-#fixture: run 49360257497 (push to main bb78aae; job apply (20-alz-core)). Real job-log API lines pasted by the owner on
+#fixture: run 49360257497 attempt 1 commit bb78aae539312e3c7556d3ba5116edfb58945d52 (push to main bb78aae; job apply (20-alz-core)). Real job-log API lines pasted by the owner on
 #fixture: 2026-12-14 18:36Z and 18:40Z (escapes removed, GUIDs masked): selected lines of 538-554 and 578-640, incl. the next
 #fixture: step's group. A whole-log search for "AuthorizationFailed" matched the module's retry setting in the plan output
 #fixture: (line 540) and printed a false D2_FAILED; the real refusal is a 400 BadRequest on the apply.

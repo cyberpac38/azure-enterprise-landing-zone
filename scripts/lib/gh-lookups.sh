@@ -44,16 +44,32 @@ gh_watch(){ # RUN [SECONDS]
     case "$s" in completed*) echo "$s"; return 0;; esac
     [ "$t" -ge "$lim" ] && { echo "${s:-unreadable} (not completed after $lim s)"; return 2; }
     sleep 15; t=$((t + 15)); done; }
-gh_jobs(){ local r p=1 all='[]' j
-  r=$(_gh_repo) || return 2
-  while :; do j=$(gh api "repos/$r/actions/runs/$1/jobs?per_page=100&page=$p" 2> /dev/null) || return 2
+gh_jobs(){ # RUN [ATTEMPT]: the jobs of that attempt (pinned evidence, Stage A S-16: a re-run replaces the latest attempt's
+  # jobs and logs, so evidence from an earlier attempt must name it); without ATTEMPT, the latest attempt
+  local r p=1 all='[]' j u
+  r=$(_gh_repo) || return 2; u="repos/$r/actions/runs/$1/jobs"
+  if [ -n "${2:-}" ]; then [[ "$2" =~ ^[1-9][0-9]*$ ]] || return 2; u="repos/$r/actions/runs/$1/attempts/$2/jobs"; fi
+  while :; do j=$(gh api "$u?per_page=100&page=$p" 2> /dev/null) || return 2
     all=$(jq -c --argjson a "$all" '$a + .jobs' <<<"$j") || return 2
     [ "$(jq '.jobs | length' <<<"$j")" -lt 100 ] && break; p=$((p + 1)); done
   jq -c '{jobs: .}' <<<"$all"; }
-gh_job_id(){ local js id
-  js=$(gh_jobs "$1") || return 2
+gh_job_id(){ # RUN NAME [ATTEMPT]: the id of the one job with that exact name (in that attempt)
+  local js id
+  js=$(gh_jobs "$1" "${3:-}") || return 2
   id=$(jq -r --arg n "$2" '[.jobs[] | select(.name == $n)] | if length == 1 then .[0].id else empty end' <<<"$js")
   [ -n "$id" ] || return 2; echo "$id"; }
+gh_job_bound(){ # RUN NAME ATTEMPT SHA: the id of the one job NAME of that run ATTEMPT, only if the API reports that job
+  # with exactly that attempt and commit (evidence identity = run + attempt + job + commit, S-16). Anything missing,
+  # ambiguous or different gives exit 2 (the caller records OPEN) with the reason on stderr, never a guessed job.
+  local js m
+  [[ "${3:-}" =~ ^[1-9][0-9]*$ ]] || { echo "gh_job_bound: attempt '${3:-}' is not a positive number" >&2; return 2; }
+  [[ "${4:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "gh_job_bound: commit is not 40 characters" >&2; return 2; }
+  js=$(gh_jobs "$1" "$3") || { echo "gh_job_bound: run $1 attempt $3: jobs unreadable" >&2; return 2; }
+  m=$(jq -r --arg n "$2" '[.jobs[] | select(.name == $n)] | if length == 1 then .[0] | "\(.id) \(.run_attempt) \(.head_sha)" else "count=\(length)" end' <<<"$js") || return 2
+  [[ "$m" =~ ^([0-9]+)\ ([0-9]+)\ ([0-9a-f]{40})$ ]] || { echo "gh_job_bound: run $1 attempt $3 job [$2]: ${m:-unreadable} (missing or ambiguous)" >&2; return 2; }
+  [ "${BASH_REMATCH[2]}" = "$3" ] || { echo "gh_job_bound: run $1 job [$2] reports attempt ${BASH_REMATCH[2]}, not $3" >&2; return 2; }
+  [ "${BASH_REMATCH[3]}" = "$4" ] || { echo "gh_job_bound: run $1 attempt $3 job [$2] commit ${BASH_REMATCH[3]:0:12} is not ${4:0:12}" >&2; return 2; }
+  echo "${BASH_REMATCH[1]}"; }
 gh_log(){ # JOB FILE
   local r e
   r=$(_gh_repo) || return 2; rm -f "$2"; e=$(mktemp)

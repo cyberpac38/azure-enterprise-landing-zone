@@ -1,4 +1,4 @@
-#fixture: run 49643402510 (PR #40 pull_request; job plan (40-landing-zones)). Error block as pasted by the owner on
+#fixture: run 49643402510 attempt 1 commit fe4c927d344289cb4725f763b567eaa63e2a31a6 (PR #40 pull_request; job plan (40-landing-zones)). Error block as pasted by the owner on
 #fixture: 2026-12-15 20:47Z from the wp6-step6.sh v1 output (rendered job log, GUIDs masked, timestamps not pasted). The
 #fixture: workflow source writes "::error::F-024 ..."; GitHub renders it "##[error]F-024 ...". v1 matched the source form
 #fixture: and missed it. The 4 group lines are NOT pasted text: rebuilt from the init step's run: script in

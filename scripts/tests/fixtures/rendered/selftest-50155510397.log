@@ -1,4 +1,4 @@
-#fixture: run 50155510397 (PR #42 pull_request, head 9ba265d5bd8dfb6ca843bfb884c0a1e47a595982; changes and selftest
+#fixture: run 50155510397 attempt 1 commit 9ba265d5bd8dfb6ca843bfb884c0a1e47a595982 (PR #42 pull_request, head 9ba265d5bd8dfb6ca843bfb884c0a1e47a595982; changes and selftest
 #fixture: jobs). Lines as the owner pasted them on 2026-12-18 14:19Z (grep -o of the rendered job logs, escapes
 #fixture: removed). Pre-Stage-A: PASS lines, no EVIDENCE records.
 selection: changed stacks only -> [ ]; apply candidates: [ ]
