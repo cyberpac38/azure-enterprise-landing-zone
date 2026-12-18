@@ -246,3 +246,33 @@ F-050 (accepted, review 2027-03-08) covers today's 21 lookup-lint and 10 state-l
 scripts that already ran. Removing an exemption only needs its row deleted and the count lowered. Limit: exemption-diff
 compares with the base commit, so a change pushed straight to main would compare with the previous push; the main ruleset
 allows no direct push.
+
+### F-039 closure: register-daily scheduled runs (owner review 2026-12-17, WP6 B-0)
+
+F-039 stayed open until 7 days of scheduled runs were observed with their delays recorded (owner decision 2026-12-11).
+The owner fixed the window and the matching rule before the data was read (2026-12-16):
+
+- Window: the 7 daily slots at 11:17Z from 2026-12-11 to 2026-12-17. The run created 2026-12-11T04:28:37Z (48713503246)
+  belongs to the 2026-12-10 slot and is the finding's source evidence, not part of the window. 2026-12-18 is the reading
+  day, not an eighth slot.
+- Match: a scheduled run belongs to slot S if its `created_at` is in [S, S + 24 h). GitHub never starts a schedule early,
+  but it does not label runs with their slot; a run more than 24 h late is therefore counted as a missing slot (fail-closed).
+- Scheduling delay = `created_at` - slot (GitHub). Runner delay = `run_started_at` - `created_at` (GitHub). Completion =
+  `updated_at`. A run that started and did not succeed is a failure of this workflow; a missing slot is a GitHub failure.
+
+Result (`docs/validation/wp6/f039-slots.tsv`; `scripts/steps/wp6-f039.sh` re-fetches the runs from the GitHub API and
+stops unless its recomputed table equals the committed file): every slot has exactly one run, all completed/success,
+none missing, none duplicated. Scheduling delay 5h57m to 21h27m; runner delay 0 s; each run took 8-14 s. All delay is
+GitHub scheduling, none is a failure of the workflow. The observed delay (up to about 21.5 h) is larger than the 17 h
+recorded in Step 0; it is still inside "within about 2 days" and the 72 h P16b limit.
+
+P16b (register-daily active and a successful scheduled run in the last 72 h) must PASS live on the PR branch and on main;
+the slot table does not stand in for it.
+
+Bootstrap note (engineering-assurance design, Stage A bootstrap contract): `scripts/steps/wp6-f039.sh` runs before the
+evidence-contract framework exists. It is assured by the existing checks, two negative controls (the old register fails on
+2026-12-19 for F-039's lapsed review; the new register fails when the slot file is missing) and owner review. It is not
+equivalent to full framework assurance. It is one of the 21 approved evidence-lint exemptions (F-052, added in Stage A),
+and Stage B's gate and Stage C's control-diff are run on it retrospectively (BS6); a failure reopens this closure. Stage R
+replaces the dated `scripts/steps/wp6-step0c.sh` C2 check with `scripts/diag/schedule-slots.sh` and re-points F-039's
+detection method to it.
