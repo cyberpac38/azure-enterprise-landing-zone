@@ -43,6 +43,9 @@ tree; printf 'echo x >> "$ENVF"\n' >> "$T/r/scripts/lib/step-state.sh"; chk "the
 tree; printf 'echo x >> "$ENVF"\n' > "$T/r/scripts/steps/wp6-step5d.sh"; chk "exempt record (wp6-step5d.sh) skipped" pass "$T/r"
 chk "exempt record scanned when exemptions are lifted" fail "$T/r" STATE_LINT_NO_EXEMPT=1
 mkdir -p "$T/empty"; chk "nothing to scan refused" fail "$T/empty"
+# Stage A (F-051): the lint states what it scanned; an empty scan records scanned=0 result=FAIL
+out=$(bash scripts/state-lint.sh 2>&1); grep -qE "^EVIDENCE state-lint scanned=[1-9][0-9]* rules=3 exempt=[0-9]+ result=PASS$" <<<"$out" && echo "ok    record: scanned > 0, rules, exempt, PASS" || { echo "FAIL  record missing: $out"; bad=1; }
+out=$(bash scripts/state-lint.sh "$T/empty" 2>&1); grep -qE "^EVIDENCE state-lint scanned=0 .*result=FAIL$" <<<"$out" && echo "ok    record: empty scan gives scanned=0 result=FAIL" || { echo "FAIL  empty-scan record: $out"; bad=1; }
 # the real direct writes: with exemptions lifted the lint must name every exempt record
 out=$(STATE_LINT_NO_EXEMPT=1 bash scripts/state-lint.sh 2>&1)
 ex=$(awk -F'\t' 'NR > 1 && $1 == "state-lint" {print $2}' docs/validation/lint-exemptions.tsv)

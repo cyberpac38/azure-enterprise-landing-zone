@@ -1,0 +1,2 @@
+rule	kind	control	condition	mandatory_allowed	reviewed	reference
+dispatch-no-base	evidence	exemption-diff	event=workflow_dispatch;result=NOT_APPLICABLE	no	owner 2026-12-17 (Stage A decisions, V3)	a manual dispatch has no base commit to compare with, so exemption-diff cannot prove anything there; never satisfies a mandatory row

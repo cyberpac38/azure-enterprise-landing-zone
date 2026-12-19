@@ -1,0 +1,10 @@
+#fixture: run 49862058579 attempt 1 commit e33c66c6d74051696faed7961a584f3f01f93146 (push to main after PR #41 merge, e33c66c; selftest job). Real lines as pasted by the owner on
+#fixture: 2026-12-16 18:37Z from "gh run view 49862058579 --log", GUID-masked; the job/step columns of that command are
+#fixture: dropped so the lines have the job-log API form (timestamp + text). Only these lines were pasted. Pre-Stage-A:
+#fixture: the exemption-diff step printed a PASS line but no EVIDENCE record. The 3 group lines are NOT pasted text:
+#fixture: they are rebuilt from the step's run: line in terraform-ci.yml at e33c66c, so the region parser has a step.
+##[group]Run bash scripts/exemption-diff.sh "$BASE_SHA" && bash scripts/tests/exemption-diff.test.sh
+bash scripts/exemption-diff.sh "$BASE_SHA" && bash scripts/tests/exemption-diff.test.sh
+##[endgroup]
+2026-12-16T17:40:41.3740605Z PASS  exemption-diff: 31 exemptions added since f9dbdca, each under a new finding; no count raised on an existing finding; no exempt file changed
+2026-12-16T17:40:41.9777455Z PASS  exemption-diff self-test: 10 cases (4 growth paths refused, edit of an exempt file refused, missing base refused; new finding, shrink, unrelated edit, first file pass)

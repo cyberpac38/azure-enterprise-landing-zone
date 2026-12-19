@@ -1,0 +1,13 @@
+#fixture: run 49643402510 attempt 1 commit fe4c927d344289cb4725f763b567eaa63e2a31a6 (PR #40 pull_request; job plan (40-landing-zones)). Error block as pasted by the owner on
+#fixture: 2026-12-15 20:47Z from the wp6-step6.sh v1 output (rendered job log, GUIDs masked, timestamps not pasted). The
+#fixture: workflow source writes "::error::F-024 ..."; GitHub renders it "##[error]F-024 ...". v1 matched the source form
+#fixture: and missed it. The 4 group lines are NOT pasted text: rebuilt from the init step's run: script in
+#fixture: terraform-ci.yml, so the region parser has a step.
+##[group]Run set +e
+set +e
+terraform init -input=false -no-color > init.log 2>&1
+##[endgroup]
+##[error]F-024: 40-landing-zones has no state yet. The plan identity is read-only on state by design. The owner initialises it once (bash scripts/state-preflight.sh 40-landing-zones; cd stacks/40-landing-zones && terraform init), then re-runs this job.
+##[error]Process completed with exit code 1.
+Temporarily overriding HOME='/home/runner/work/_temp/<guid>' before making global git config changes
+[command]/usr/bin/git config --global --add safe.directory /home/runner/work/azure-enterprise-landing-zone/azure-enterprise-landing-zone

@@ -1,0 +1,4 @@
+#fixture: run 50130578570 attempt 1 commit 85d2416406e347b4f07fbbf53632c30f2589fae1 (PR #42 pull_request, head 85d2416; changes job). The selection line as the owner pasted it on
+#fixture: 2026-12-17 19:04Z (the B-0 v1 matcher expected "apply candidates: []" and stopped). Real line; GitHub renders
+#fixture: the empty list as "[ ]" because ci-changed-stacks.sh joins with spaces. The timestamp prefix was not pasted.
+selection: changed stacks only -> [ ]; apply candidates: [ ]

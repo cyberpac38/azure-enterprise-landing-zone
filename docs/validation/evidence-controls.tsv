@@ -1,0 +1,8 @@
+control	required_keys	identity_keys	emitted_by	meaning
+exemption-diff	event,base,head,checkout,base_rows,head_rows,added,result	base,head	scripts/exemption-diff.sh	lint exemptions compared between two named commits; base = head is FAIL; workflow_dispatch has no base (NOT_APPLICABLE)
+plan-compare	reviewed_run,reviewed_sha,main_sha,reviewed_changes,main_changes,result	reviewed_sha,main_sha	scripts/plan-compare.sh	plan on main compared with the plan reviewed on the merged PR (apply job)
+evidence-lint	scanned,exempt,total,contracts,rules,result		scripts/evidence-lint.sh	scanned = 0 is FAIL
+lookup-lint	scanned,rules,exempt,result		scripts/lookup-lint.sh	scanned = 0 is FAIL
+state-lint	scanned,rules,exempt,result		scripts/state-lint.sh	scanned = 0 is FAIL
+step-lint	scanned,rules,result		scripts/step-lint.sh	scanned = 0 is FAIL
+register	rows,accepted,closed,planned,exemptions,justifications,result		scripts/register-check.sh	rows = 0 is FAIL

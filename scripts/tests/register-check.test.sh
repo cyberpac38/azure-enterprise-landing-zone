@@ -39,4 +39,23 @@ ex "exemptions: citing a missing finding fails" "$REG" "$T/ex2.tsv" fail "status
 cp "$EXF" "$T/ex3.tsv"; sed -i '2s|\tscripts/[^\t]*\t|\tscripts/no-such.sh\t|' "$T/ex3.tsv"
 ex "exemptions: an exempt path that does not exist fails" "$REG" "$T/ex3.tsv" fail "no-such.sh: no such file"
 ex "exemptions: a missing exemption file fails" "$REG" "$T/none.tsv" fail "missing"
-[ $bad = 0 ] && echo "PASS  register-check self-test: 3 pass cases, 16 failure cases caught" || { echo "FAIL  register-check self-test"; exit 1; }
+# exemption justifications (Stage A, C-6, F-052): one complete row per exemption row, both ways
+JUF=docs/validation/exemption-justifications.tsv
+jx(){ local out rc; out=$(bash scripts/register-check.sh "$REG" "$EXF" "$2" 2>&1); rc=$?
+  [ $rc = 1 ] && grep -qF -- "$3" <<<"$out" && echo "ok    $1 (caught: $3)" || { echo "FAIL  $1: rc=$rc out=${out:0:300}"; bad=1; }; }
+sed '$d' "$JUF" > "$T/j1.tsv"
+jx "justifications: an exemption row without its justification fails" "$T/j1.tsv" "exemption rows and justification rows differ"
+awk -F'\t' -v OFS='\t' 'NR==2 {$5=""} 1' "$JUF" > "$T/j2.tsv"
+jx "justifications: an empty middle field is named (not shifted onto another field)" "$T/j2.tsv" ": bc;"
+awk -F'\t' -v OFS='\t' 'NR==2 {$8=""; $0=$0 OFS "x"} 1' "$JUF" > "$T/j2b.tsv"
+jx "justifications: an empty closure plus an extra column fails (the tab-IFS reader passed this)" "$T/j2b.tsv" "cl extra-columns"
+awk -F'\t' -v OFS='\t' 'NR==2 {$7="2000-01-01"} 1' "$JUF" > "$T/j3.tsv"
+jx "justifications: a lapsed review date fails" "$T/j3.tsv" "2000-01-01"
+{ cat "$JUF"; sed -n 2p "$JUF"; } > "$T/j4.tsv"
+jx "justifications: a duplicated justification row fails" "$T/j4.tsv" "duplicate rows"
+o=$(REGISTER_RECORD=1 bash scripts/register-check.sh 2>&1); r=$(head -1 <<<"$o")
+grep -qE '^EVIDENCE register rows=[1-9][0-9]* accepted=[0-9]+ closed=[0-9]+ planned=[0-9]+ exemptions=52 justifications=52 result=PASS$' <<<"$r" \
+  && [ "$(grep -c . <<<"$o")" = 2 ] && echo "ok    REGISTER_RECORD=1 prints one record line first, then the PASS line" || { echo "FAIL  register record: $o"; bad=1; }
+o=$(bash scripts/register-check.sh 2>&1); [ "$(grep -c . <<<"$o")" = 1 ] && ! grep -q EVIDENCE <<<"$o" \
+  && echo "ok    without REGISTER_RECORD the output stays one line (platform-validate P16 reads it as one line)" || { echo "FAIL  default output: $o"; bad=1; }
+[ $bad = 0 ] && echo "PASS  register-check self-test: 3 pass cases, 21 failure cases caught, record and one-line output checked" || { echo "FAIL  register-check self-test"; exit 1; }

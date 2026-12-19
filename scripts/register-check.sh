@@ -10,12 +10,44 @@
 # file and cite an ACCEPTED finding (so it has a review date, closure criteria, a boundary and an expansion control), and
 # that finding's boundary must declare "lint-exemptions: <lint>=<n> ..." with n equal to its rows for each lint, both
 # ways. Adding an exemption therefore changes a register row; scripts/exemption-diff.sh (CI) requires it to be a NEW row.
+# Exemption justifications (engineering assurance Stage A, owner decision C-6, F-051/F-052): every exemption row must have
+# exactly one row in docs/validation/exemption-justifications.tsv (or the third argument) with all 8 fields: the file, why
+# the exemption is necessary, the finding, the review date (not lapsed), the closure criteria, the control bypassed, the
+# compensating control and the evidence; and every justification row must match an exemption row (both ways).
+# Env REGISTER_JUSTIFICATIONS_ONLY=1 runs only that justification check (scripts/evidence-lint.sh E5 uses it, so the
+# rule has one implementation). With REGISTER_RECORD=1 (the CI selftest) a full run also prints one record first:
+#   EVIDENCE register rows= accepted= closed= planned= exemptions= justifications= result=   (rows = 0 is FAIL)
+# It is off by default because platform-validate P16 reads this script's output as a single line.
 # Exit 0 PASS, 1 FAIL. Prints finding IDs and problems only.
 set -uo pipefail
+. "$(dirname "$0")/lib/evidence.sh" || { echo "FAIL  register: scripts/lib/evidence.sh missing"; exit 1; }
 EXF=${2:-}; [ $# -eq 0 ] && EXF=docs/validation/lint-exemptions.tsv
+JUF=""; [ -n "$EXF" ] && JUF=${3:-docs/validation/exemption-justifications.tsv}
+JUH=$'lint\tpath\tfinding\twhy\tbypassed_control\tcompensating_control\treview_date\tclosure\tevidence'
+justif(){ # problems of the justification file against the exemption file; sets njs
+  local l p fd w bc cc rd cl ev extra m
+  njs=0
+  [ -f "$JUF" ] || { echo " exemption-justifications: $JUF missing;"; return; }
+  [ "$(head -1 "$JUF")" = "$JUH" ] || { echo " exemption-justifications: header must be lint path finding why bypassed_control compensating_control review_date closure evidence;"; return; }
+  njs=$(tail -n +2 "$JUF" | grep -c .)
+  # shellcheck disable=SC2034  # every field is read indirectly (${!x}) in the completeness loop below
+  while IFS=$'\037' read -r l p fd w bc cc rd cl ev extra; do [ -n "$l$p" ] || continue
+    m=""; for x in l p fd w bc cc rd cl ev; do [ -n "${!x}" ] || m="$m $x"; done
+    [ -z "${extra:-}" ] || m="$m extra-columns"
+    { [[ "$rd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ ! "$rd" < "$TODAY" ]]; } || m="$m review_date=$rd(lapsed-or-invalid)"
+    [ -z "$m" ] || echo " exemption-justifications: $l $p:$m;"
+  done < <(tail -n +2 "$JUF" | tr '\t' '\037')   # \037: a tab IFS would merge an empty field away
+  m=$(comm -3 <(tail -n +2 "$EXF" | grep . | LC_ALL=C sort) <(tail -n +2 "$JUF" | grep . | cut -f1-3 | LC_ALL=C sort) | tr '\t' ' ' | sed 's/^ */[/; s/$/]/' | paste -sd' ')
+  [ -z "$m" ] || echo " exemption-justifications: exemption rows and justification rows differ (left: exemption only, indented: justification only) $m;"
+  m=$(tail -n +2 "$JUF" | grep . | cut -f1-3 | sort | uniq -d | tr '\t' ' ' | paste -sd,)
+  [ -z "$m" ] || echo " exemption-justifications: duplicate rows $m;"; }
 REG=${1:-evidence/findings-register.tsv}; TODAY=${REGISTER_TODAY:-$(date -u +%F)}
 LEAD=${REGISTER_LEADTIME_DAYS:-0}; [[ "$LEAD" =~ ^[0-9]+$ ]] || { echo "FAIL  register: REGISTER_LEADTIME_DAYS=$LEAD"; exit 1; }
 LIMIT=$(date -u -d "$TODAY + $LEAD days" +%F)
+if [ -n "${REGISTER_JUSTIFICATIONS_ONLY:-}" ]; then
+  EXF=docs/validation/lint-exemptions.tsv; JUF=docs/validation/exemption-justifications.tsv; jp=$(justif); njs=$(tail -n +2 "$JUF" 2>/dev/null | grep -c .)
+  [ -z "$jp" ] && { echo "PASS  exemption justifications: $njs rows, one per exemption, all 8 fields, review dates not lapsed"; exit 0; }
+  echo "FAIL  exemption justifications:$jp"; exit 1; fi
 # A reference resolves when it points at something that exists now:
 #   validator:<name>:<check>  -> scripts/<name>-validate.sh has a "# <check> " header or a "<check> " result label
 #   adr:<nnnn>                -> docs/adr/<nnnn>-*.md
@@ -33,6 +65,7 @@ resolve(){ local ref k v ok=0; IFS=';' read -ra refs <<<"$1"; [ ${#refs[@]} -gt 
 H=$(head -1 "$REG"); WANTH=$'id\ttitle\tsource\ttype\tstatus\tcontrol_type\tcontrol_ref\tprevention_control\tdetection_method\towner\treview_date\texpiry_date\tclosure_criteria\taccepted\tnot_accepted\tboundary\texpansion_control'
 [ "$H" = "$WANTH" ] || { echo "FAIL  register: header differs from the 17 required columns"; exit 1; }
 nrow=0; probs=""; ids=""
+# shellcheck disable=SC2034  # the field names are read indirectly through ${!fld} in the required-field loop below
 while IFS=$'\037' read -r id title src typ st ct cref prev det own rev exp clo acc nacc bnd expc extra; do
   nrow=$((nrow+1)); p=""
   [ -z "${extra:-}" ] || p="$p extra-columns"
@@ -58,11 +91,11 @@ if [ -n "$EXF" ]; then
   else
     nex=$(tail -n +2 "$EXF" | grep -c .)
     # rows -> "finding lint" counts; every path must exist; every finding must be accepted
-    while IFS=$'\t' read -r l pth fid; do
+    while IFS=$'\037' read -r l pth fid; do
       [ -n "$l$pth$fid" ] || continue
       [ -f "$pth" ] || probs="$probs lint-exemptions: $l $pth: no such file;"
       [[ "$fid" =~ ^F-[0-9]{3}$ ]] || probs="$probs lint-exemptions: $l $pth: finding '$fid';"
-    done < <(tail -n +2 "$EXF")
+    done < <(tail -n +2 "$EXF" | tr '\t' '\037')
     for fid in $(tail -n +2 "$EXF" | cut -f3 | sort -u); do
       fst=$(awk -F'\t' -v f="$fid" 'NR > 1 && $1 == f {print $5}' "$REG")
       [ "$fst" = accepted ] || probs="$probs lint-exemptions: $(awk -F'\t' -v f="$fid" 'NR > 1 && $3 == f' "$EXF" | grep -c .) rows cite $fid (status ${fst:-missing}; must be an accepted finding);"; done
@@ -70,10 +103,14 @@ if [ -n "$EXF" ]; then
     # declared: every "lint-exemptions:" boundary token in the register, "finding lint=n"
     got=$(tail -n +2 "$REG" | awk -F'\t' '{ if (match($16, /lint-exemptions:( +[a-z][a-z0-9-]*=[0-9]+)+/)) { n = split(substr($16, RSTART + 16, RLENGTH - 16), t, " "); for (i = 1; i <= n; i++) if (t[i] != "") print $1 " " t[i] } }' | sort)
     [ "$want" = "$got" ] || probs="$probs lint-exemptions: rows [$(paste -sd, <<<"$want")] != declared in register boundaries [$(paste -sd, <<<"$got")];"
+    probs="$probs$(justif)"; njs=$(tail -n +2 "$JUF" 2>/dev/null | grep -c .)
   fi
 fi
+cnt(){ tail -n +2 "$REG" | awk -F'\t' -v s="$1" '$5 == s' | grep -c .; }
+rec(){ [ -n "${REGISTER_RECORD:-}" ] || return 0; ev_emit register rows="$nrow" accepted="$(cnt accepted)" closed="$(cnt closed)" planned="$(cnt planned)" exemptions="$nex" justifications="${njs:-0}" result="$1"; }
 if [ -z "$probs" ] && [ "$nrow" -gt 0 ]; then
-  echo "PASS  register: $nrow findings ($(cut -f5 "$REG" | tail -n +2 | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')); every prevention control resolves; accepted risks bounded; no lapsed review or expiry (today $TODAY)$([ -n "$EXF" ] && echo "; $nex lint exemptions match their accepted findings")$([ "$LEAD" -gt 0 ] && echo "; no accepted review or expiry within $LEAD days")"
+  rec PASS
+  echo "PASS  register: $nrow findings ($(cut -f5 "$REG" | tail -n +2 | sort | uniq -c | awk '{printf "%s%s %s", (NR>1?", ":""), $1, $2}')); every prevention control resolves; accepted risks bounded; no lapsed review or expiry (today $TODAY)$([ -n "$EXF" ] && echo "; $nex lint exemptions match their accepted findings, $njs justified")$([ "$LEAD" -gt 0 ] && echo "; no accepted review or expiry within $LEAD days")"
   exit 0
 fi
-echo "FAIL  register ($nrow rows, today $TODAY):$probs"; exit 1
+rec FAIL; echo "FAIL  register ($nrow rows, today $TODAY):$probs"; exit 1

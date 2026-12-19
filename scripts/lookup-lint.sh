@@ -9,6 +9,7 @@
 # the validators' checks are the second line. Usage (repository root): bash scripts/lookup-lint.sh [root]. Exit 0/1.
 set -uo pipefail
 ROOT=${1:-.}
+. "$(dirname "$0")/lib/evidence.sh" || { echo "FAIL  lookup-lint: scripts/lib/evidence.sh missing"; exit 1; }
 # rule = "text|helper"; the self-test plants every rule from this list, so a new rule is exercised automatically (F-045 L2)
 RULES=(
   'management-group subscription show|lz_sub_parent'
@@ -42,6 +43,7 @@ for f in "$ROOT"/scripts/*.sh "$ROOT"/scripts/lib/*.sh "$ROOT"/scripts/steps/*.s
   for r in "${RULES[@]}"; do t=${r%%|*}; h=${r##*|}
     grep -qF -- "$t" <<<"$body" && bad="$bad $rel:[$t -> use $h]"; done
 done
-[ "$n" -gt 0 ] || { echo "FAIL  lookup-lint: no scripts scanned under $ROOT"; exit 1; }
-[ -z "$bad" ] && { echo "PASS  lookup-lint: $n scripts, ${#RULES[@]} rules; shared Azure lookups only in scripts/lib/az-lookups.sh"; exit 0; }
-echo "FAIL  lookup-lint:$bad"; exit 1
+ne=$(grep -c . <<<"$EXEMPT")  # Stage A (F-051): the record says how much was scanned; 0 scanned is FAIL
+[ "$n" -gt 0 ] || { ev_emit lookup-lint scanned=0 rules="${#RULES[@]}" exempt="$ne" result=FAIL; echo "FAIL  lookup-lint: no scripts scanned under $ROOT"; exit 1; }
+[ -z "$bad" ] && { ev_emit lookup-lint scanned="$n" rules="${#RULES[@]}" exempt="$ne" result=PASS; echo "PASS  lookup-lint: $n scripts, ${#RULES[@]} rules; shared Azure lookups only in scripts/lib/az-lookups.sh"; exit 0; }
+ev_emit lookup-lint scanned="$n" rules="${#RULES[@]}" exempt="$ne" result=FAIL; echo "FAIL  lookup-lint:$bad"; exit 1
