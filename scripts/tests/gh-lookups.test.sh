@@ -30,19 +30,32 @@ o=$(L gh_runs_for "$B" x 2>&1); rc=$?; [ $rc = 0 ] && ok "a workflow with no run
 o=$(L gh_runs_for short 2>&1); [ $? = 2 ] && ok "a short commit refused (exit 2)" || ko "short: $o"
 o=$(L gh_runs_for "$(printf 'c%.0s' {1..40})" 2>&1); [ $? = 2 ] && ok "API unreadable: exit 2" || ko "unreadable runs: $o"
 put "GET repos/$R/actions/runs/7/jobs?per_page=100&page=1" '{"jobs":[{"id":11,"name":"selftest"},{"id":12,"name":"plan (10-management)"},{"id":13,"name":"plan (10-management)"}]}'
-[ "$(L gh_job_id 7 selftest)" = 11 ] && ok "job id by exact name" || ko "job id"
-L gh_job_id 7 'plan (10-management)' > /dev/null; [ $? = 2 ] && ok "two jobs with one name: exit 2" || ko "dup job"
-L gh_job_id 7 nope > /dev/null; [ $? = 2 ] && ok "no such job: exit 2" || ko "no job"
+# Stage B (B-3): without an attempt the run's current attempt (here 2) is read once and pinned; the attempt-less
+# endpoint above is never read again
+put "GET repos/$R/actions/runs/7" '{"status":"completed","conclusion":"success","run_attempt":2}'
+put "GET repos/$R/actions/runs/7/attempts/2/jobs?per_page=100&page=1" '{"jobs":[{"id":11,"name":"selftest"},{"id":12,"name":"plan (10-management)"},{"id":13,"name":"plan (10-management)"}]}'
+[ "$(L gh_job_id 7 selftest 2> /dev/null)" = 11 ] && ok "job id by exact name" || ko "job id"
+L gh_job_id 7 'plan (10-management)' > /dev/null 2>&1; [ $? = 2 ] && ok "two jobs with one name: exit 2" || ko "dup job"
+L gh_job_id 7 nope > /dev/null 2>&1; [ $? = 2 ] && ok "no such job: exit 2" || ko "no job"
 # attempts (S-16): a re-run run keeps attempt 1's jobs and logs under their own ids; evidence from attempt 1 must read them
 put "GET repos/$R/actions/runs/7/attempts/1/jobs?per_page=100&page=1" '{"jobs":[{"id":21,"name":"selftest"}]}'
-[ "$(L gh_job_id 7 selftest 1)" = 21 ] && ok "attempt 1 pinned: its own job id, not the latest attempt's" || ko "attempt 1"
-[ "$(L gh_job_id 7 selftest)" = 11 ] && ok "no attempt given: the latest attempt (unchanged)" || ko "latest"
+[ "$(L gh_job_id 7 selftest 1 2> /dev/null)" = 21 ] && ok "attempt 1 pinned: its own job id, not the latest attempt's" || ko "attempt 1"
+: > "$T/s/calls"; o=$(L gh_job_id 7 selftest 2> "$T/att.err")
+[ "$o" = 11 ] && grep -qx 'attempt=2 (run 7, pinned at read time)' "$T/att.err" && ok "no attempt given: the current attempt (2) read once, pinned and printed" || ko "pinned latest: $o $(cat "$T/att.err")"
+[ "$(grep -c "^GET repos/$R/actions/runs/7$" "$T/s/calls")" = 1 ] && grep -q "^GET repos/$R/actions/runs/7/attempts/2/jobs" "$T/s/calls" && ! grep -q "^GET repos/$R/actions/runs/7/jobs" "$T/s/calls" \
+  && ok "pinned read: run_attempt read once, then only the attempt-2 endpoint (never the moving latest-attempt endpoint)" || ko "pinned read calls: $(cat "$T/s/calls")"
+o=$(L gh_jobs 7 2> /dev/null); [ "$(jq -r .attempt <<<"$o")" = 2 ] && [ "$(jq '.jobs | length' <<<"$o")" = 3 ] && ok "gh_jobs answer names its attempt (attempt=2, 3 jobs)" || ko "jobs attempt field: $o"
+o=$(L gh_jobs 7 1 2> /dev/null); [ "$(jq -r .attempt <<<"$o")" = 1 ] && ok "gh_jobs with an attempt names that attempt" || ko "jobs attempt 1: $o"
+L gh_job_id 9 selftest > /dev/null 2>&1; [ $? = 2 ] && ok "no attempt given and run_attempt unreadable: exit 2 (never the latest endpoint)" || ko "attempt unreadable"
+put "GET repos/$R/actions/runs/6" '{"status":"completed","run_attempt":null}'
+L gh_jobs 6 > /dev/null 2>&1; [ $? = 2 ] && ok "run_attempt null: exit 2" || ko "attempt null"
+o=$(L gh_job_id 7 selftest 1 2>&1 > /dev/null); grep -qx 'attempt=1 (run 7, given)' <<<"$o" && ok "a given attempt is printed too" || ko "given attempt print: $o"
 L gh_job_id 7 selftest 3 > /dev/null; [ $? = 2 ] && ok "an attempt the API does not serve: exit 2" || ko "attempt 3"
 L gh_job_id 7 selftest x > /dev/null; [ $? = 2 ] && ok "a malformed attempt is refused: exit 2" || ko "attempt x"
 # in-test mutant GL1: the attempt is ignored (always the latest); the pinned case must catch it
-sed 's#u="repos/$r/actions/runs/$1/attempts/$2/jobs"#u="repos/$r/actions/runs/$1/jobs"#' scripts/lib/gh-lookups.sh > "$T/gl1.sh"
+sed 's#u="repos/$r/actions/runs/$1/attempts/$a/jobs"#u="repos/$r/actions/runs/$1/jobs"#' scripts/lib/gh-lookups.sh > "$T/gl1.sh"
 if [ "$(diff scripts/lib/gh-lookups.sh "$T/gl1.sh" | grep -c '^>')" = 1 ]; then
-  m=$( (export PATH="$T/bin:$PATH" GH_STUB="$T/s" EV_ROOT="$SRC"; . scripts/lib/evidence.sh; . "$T/gl1.sh"; gh_job_id 7 selftest 1) )
+  m=$( (export PATH="$T/bin:$PATH" GH_STUB="$T/s" EV_ROOT="$SRC"; . scripts/lib/evidence.sh; . "$T/gl1.sh"; gh_job_id 7 selftest 1 2> /dev/null) )
   [ "$m" != 21 ] && ok "mutant GL1 attempt ignored killed (pinned case got ${m:-nothing})" || ko "mutant GL1 SURVIVED"
 else ko "mutant GL1 not applied (update the mutant)"; fi
 # evidence identity (S-16): run + attempt + job + commit; anything missing, ambiguous or different is exit 2 (OPEN)
@@ -86,11 +99,23 @@ printf '##[group]Run a\nmark-a\n##[endgroup]\none\n##[group]Run b\nmark-b\n##[en
 put "GET repos/$R/actions/runs/7/pending_deployments" '[]'
 [ "$(L gh_pending 7)" = 0 ] && ok "pending deployments counted" || ko "pending"
 L gh_pending 78 > /dev/null 2>&1; [ $? = 2 ] && ok "pending deployments unreadable: exit 2" || ko "pending unreadable"
-for st in queued in_progress waiting requested pending action_required; do put "GET repos/$R/actions/workflows/terraform-ci.yml/runs?status=$st&per_page=1" '{"total_count":0}'; done
-[ "$(L gh_active_runs)" = 0 ] && ok "active runs: 0 across queued, in progress, waiting, requested, pending, action_required" || ko "active 0"
-put "GET repos/$R/actions/workflows/terraform-ci.yml/runs?status=waiting&per_page=1" '{"total_count":1}'
-[ "$(L gh_active_runs)" = 1 ] && ok "active runs: a run waiting for approval counts" || ko "active waiting"
-rm -f "$T/s/GET_repos_${R//\//_}_actions_workflows_terraform-ci.yml_runs_status_queued_per_page_1"
+# active runs (Stage B, B-2): distinct run ids across the 6 status queries; one diagnostic line per run on stderr
+AR(){ put "GET repos/$R/actions/workflows/terraform-ci.yml/runs?status=$1&per_page=100" "$2"; }
+for st in queued in_progress waiting requested pending action_required; do AR "$st" '{"total_count":0,"workflow_runs":[]}'; done
+[ "$(L gh_active_runs 2> /dev/null)" = 0 ] && ok "active runs: 0 across queued, in progress, waiting, requested, pending, action_required" || ko "active 0"
+RUNW="{\"id\":501,\"status\":\"waiting\",\"created_at\":\"2026-12-20T01:00:00Z\",\"event\":\"push\",\"head_sha\":\"$A\"}"
+AR waiting "{\"total_count\":1,\"workflow_runs\":[$RUNW]}"
+o=$(L gh_active_runs 2> "$T/ar.err"); [ "$o" = 1 ] && [ "$(cat "$T/ar.err")" = "501 waiting 2026-12-20T01:00:00Z push aaaaaaa" ] && ok "active runs: one waiting run counts 1 and is listed (id status created_at event head)" || ko "active waiting: $o / $(cat "$T/ar.err")"
+AR in_progress "{\"total_count\":1,\"workflow_runs\":[${RUNW/waiting/in_progress}]}"
+o=$(L gh_active_runs 2> "$T/ar.err"); [ "$o" = 1 ] && [ "$(grep -c . "$T/ar.err")" = 1 ] && ok "active runs: the same run under two statuses counts once and is listed once" || ko "dedupe: $o / $(cat "$T/ar.err")"
+sed 's/unique_by(.id) | length/length/' scripts/lib/gh-lookups.sh > "$T/gl5.sh"
+if [ "$(diff scripts/lib/gh-lookups.sh "$T/gl5.sh" | grep -c '^>')" = 1 ]; then
+  m=$( (export PATH="$T/bin:$PATH" GH_STUB="$T/s" EV_ROOT="$SRC"; . scripts/lib/evidence.sh; . "$T/gl5.sh"; gh_active_runs 2> /dev/null) )
+  [ "$m" != 1 ] && ok "mutant GL5 dedupe removed killed (counted ${m:-nothing})" || ko "mutant GL5 SURVIVED"
+else ko "mutant GL5 not applied (update the mutant)"; fi
+AR queued '{"total_count":101,"workflow_runs":[]}'
+L gh_active_runs > /dev/null 2>&1; [ $? = 2 ] && ok "active runs: more than one page in a status gives exit 2 (not read completely)" || ko "active >100"
+rm -f "$T/s/GET_repos_${R//\//_}_actions_workflows_terraform-ci.yml_runs_status_queued_per_page_100"
 L gh_active_runs > /dev/null 2>&1; [ $? = 2 ] && ok "active runs: one status unreadable gives exit 2, not 0" || ko "active unreadable"
 # ---- P11 of scripts/steps/wp6-assure-a.sh (S-16, S-17): the step script's own FIXTURES table and fixtures() function,
 # extracted unchanged and run against a stub that serves each fixture's pinned attempt (job with that attempt and commit,
@@ -147,5 +172,5 @@ p11mut(){ # NAME DESCRIPTION SED MODE: killed when the mutant does not give the 
   o=$(p11 "$4" "$T/$1.sh"); grep -qx 'rc=0' <<<"$o" && ko "mutant $1 SURVIVED ($2)" || ok "mutant $1 $2 killed"; }
 p11mut P11M1 "attempt and commit binding dropped (the v1 behaviour, latest attempt)" 's/l=$(gh_job_bound "$run" "$j" "$att" "$sha" 2> "$all.why")/l=$(gh_job_id "$run" "$j" 2> "$all.why")/' ok
 p11mut P11M2 "partial or unreadable logs accepted" 's/^    \[ "$got" = "${#js\[@\]}" \] ||/    true ||/' emptylog
-[ $bad = 0 ] && echo "PASS  gh-lookups self-test: $n cases (run binding, jobs, attempts, evidence identity, P11 fixtures, log normalisation and retries, watch timeout, PR state, merge guard, step regions); every unreadable path gives exit 2" \
+[ $bad = 0 ] && echo "PASS  gh-lookups self-test: $n cases (run binding, jobs, attempts pinned and printed, active-run dedupe and listing, evidence identity, P11 fixtures, log normalisation and retries, watch timeout, PR state, merge guard, step regions); every unreadable path gives exit 2" \
   || { echo "FAIL  gh-lookups self-test"; exit 1; }

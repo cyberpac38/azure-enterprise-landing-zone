@@ -57,34 +57,25 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0 # exemption-diff compares with the PR base or the previous push (F-050)
-      - name: Plan summary and compare self-test
-        run: bash scripts/tests/plan-tools.test.sh
-      - name: Findings register check (WP5 F-019; fails on a lapsed review or expiry)
-        env:
-          REGISTER_RECORD: "1" # Stage A: print the EVIDENCE register record first (rows, exemptions, justifications)
-        run: bash scripts/register-check.sh
-      - name: Findings register check self-test
-        run: bash scripts/tests/register-check.test.sh
-      - name: Step-script lint and self-test (WP6 DP12, F-035)
-        run: bash scripts/step-lint.sh && bash scripts/tests/step-lint.test.sh
-      - name: Rehearsal record check and self-test (WP6 Step 2, F-029)
-        run: bash scripts/rehearsal-check.sh && bash scripts/tests/rehearsal-check.test.sh
-      - name: Secret and variable name parser self-test (WP6 Step 4, F-045)
-        run: bash scripts/tests/ci-names.test.sh
-      - name: Shared Azure lookups lint, lint self-test and helper unit test (WP6 Step 5, F-047)
-        run: bash scripts/lookup-lint.sh && bash scripts/tests/lookup-lint.test.sh && bash scripts/tests/az-lookups.test.sh
-      - name: Workflow-state lint, lint self-test and helper unit test (WP6 Step 6, F-049)
-        run: bash scripts/state-lint.sh && bash scripts/tests/state-lint.test.sh && bash scripts/tests/step-state.test.sh
-      - name: Lint exemptions are a governed exception, and self-test (WP6 Step 6, F-050)
+      - name: Install the pinned ShellCheck (docs/validation/assurance.conf; sha256 checked; Stage B, D4)
+        run: |
+          v=$(sed -n 's/^LZ_SHELLCHECK_VERSION=//p' docs/validation/assurance.conf)
+          u=$(sed -n 's/^LZ_SHELLCHECK_URL=//p' docs/validation/assurance.conf)
+          s=$(sed -n 's/^LZ_SHELLCHECK_SHA256=//p' docs/validation/assurance.conf)
+          [ -n "$v" ] && [ -n "$u" ] && [ "${#s}" = 64 ] || { echo "::error::ShellCheck pin incomplete in assurance.conf"; exit 1; }
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/shellcheck.tar.xz" "$u"
+          echo "$s  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/shellcheck-v$v/shellcheck" --version
+          echo "$RUNNER_TEMP/shellcheck-v$v" >> "$GITHUB_PATH"
+      - name: Every self-test, lint and check (scripts/ci-selftest.sh is the only list; Stage B, B-4)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-          # Stage A (F-051, DC1): the record names the event and the compared head; a manual dispatch has no base and
-          # reports NOT_APPLICABLE, which no contract accepts as PASS
+          # Stage A (F-051, DC1): the exemption-diff record names the event and the compared head; a manual dispatch has
+          # no base and reports NOT_APPLICABLE, which no contract accepts as PASS
           EVENT: ${{ github.event_name }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: bash scripts/exemption-diff.sh "$BASE_SHA" && bash scripts/tests/exemption-diff.test.sh
-      - name: Evidence contracts, completion gate and evidence-lint self-tests (WP6 Stage A, F-051, F-052)
-        run: bash scripts/evidence-lint.sh && bash scripts/tests/evidence.test.sh && bash scripts/tests/evidence-lint.test.sh && bash scripts/tests/gh-lookups.test.sh
+        run: bash scripts/ci-selftest.sh all "$BASE_SHA"
 
   static:
     name: static (${{ matrix.stack }})

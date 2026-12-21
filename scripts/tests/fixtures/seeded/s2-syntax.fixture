@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Seeded fixture S2 (Stage B, B-4): a syntax error (an if without fi). Expected: ci-selftest.sh file FAIL [bash-n].
+set -uo pipefail
+if [ -n "${1:-}" ]; then
+  echo "argument given"

@@ -51,6 +51,15 @@ setup; git rm -q docs/validation/lint-exemptions.tsv; git commit -qm 'no file at
 mkdir -p docs/validation; printf 'lint\tpath\tfinding\nstate-lint\tscripts/steps/a.sh\tF-901\n' > docs/validation/lint-exemptions.tsv; fr F-901 'state-lint=1' >> evidence/findings-register.tsv
 chk "first exemption file, under a new finding" pass ""
 setup; BASE=0000000000000000000000000000000000000000; chk "missing base commit refused" fail "not available"
+# Stage B (D3, F-054): the lint name "shellcheck" is governed the same way (S7: an edit of a shellcheck-exempt file)
+setup; printf 'shellcheck\tscripts/steps/b.sh\tF-902\n' >> docs/validation/lint-exemptions.tsv; fr F-902 'shellcheck=1' >> evidence/findings-register.tsv
+chk "shellcheck: a new row under a new finding passes" pass ""
+sc_setup(){ setup; printf 'shellcheck\tscripts/steps/b.sh\tF-902\n' >> docs/validation/lint-exemptions.tsv; fr F-902 'shellcheck=1' >> evidence/findings-register.tsv
+  git add -A && git commit -qm 'shellcheck exemption' && BASE=$(git rev-parse HEAD); }
+sc_setup; printf 'shellcheck\tscripts/steps/c.sh\tF-902\n' >> docs/validation/lint-exemptions.tsv; sed -i 's/shellcheck=1/shellcheck=2/' evidence/findings-register.tsv
+chk "shellcheck: a row added and the count raised on the existing finding fails" fail "added under F-902, which already existed"
+sc_setup; echo 'edited' >> scripts/steps/b.sh
+chk "shellcheck: S7 an edit of a shellcheck-exempt file fails" fail "scripts/steps/b.sh changed while exempt from shellcheck"
 # Stage A: vacuous comparisons
 setup; BASE=HEAD; chk "base = head refused (self-comparison)" fail "self-comparison"
 setup; chk "workflow_dispatch: NOT_APPLICABLE, exit 0, record says so" na "result=NOT_APPLICABLE" workflow_dispatch
@@ -72,5 +81,5 @@ if [ -z "${ED_UNDER_TEST:-}" ]; then
     if ED_UNDER_TEST="$T/mut.sh" bash "$0" > "$T/mut.out" 2>&1; then echo "FAIL  mutant $nm SURVIVED"; bad=1
     else echo "ok    mutant $nm killed ($(grep -c '^FAIL  [a-z]' "$T/mut.out") cases fail)"; fi; done
 fi
-[ $bad = 0 ] && echo "PASS  exemption-diff self-test: $n cases (4 growth paths, exempt edit, missing base, self-comparison, missing event, foreign head refused; dispatch NOT_APPLICABLE; record checked)${ED_UNDER_TEST:+ [mutant run]}$([ -z "${ED_UNDER_TEST:-}" ] && echo "; mutants ED1 ED2 killed")" \
+[ $bad = 0 ] && echo "PASS  exemption-diff self-test: $n cases (4 growth paths, exempt edit, shellcheck lint name (new finding, raised count, S7 edit), missing base, self-comparison, missing event, foreign head refused; dispatch NOT_APPLICABLE; record checked)${ED_UNDER_TEST:+ [mutant run]}$([ -z "${ED_UNDER_TEST:-}" ] && echo "; mutants ED1 ED2 killed")" \
   || { echo "FAIL  exemption-diff self-test"; exit 1; }

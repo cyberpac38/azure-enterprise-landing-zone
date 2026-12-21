@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Seeded fixture S3 (Stage B, B-4): an unquoted command substitution, split into words and globbed (the class of
+# platform-validate.sh line 255 before Stage B). Expected: ci-selftest.sh file FAIL naming SC2046.
+set -uo pipefail
+printf '%s\n' $(cut -f1 "${1:-/dev/null}")

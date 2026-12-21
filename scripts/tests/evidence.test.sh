@@ -4,7 +4,7 @@
 # one of X_DONE, X_FAILED, X_OPEN, and it must be the expected one. Classes: positive, missing, incorrect, ambiguous,
 # CI success is not proof, rendered form (real log fixtures in scripts/tests/fixtures/rendered), preconditions (B-0
 # defect 2), transcripts (B-0 defect 3), partial runs, revalidate, tampering.
-# Mutation: mutants M1-M11 each change one marked line ("# @Mn") of a copy of evidence.sh; the whole suite is run again
+# Mutation: mutants M1-M12 each change one marked line ("# @Mn") of a copy of evidence.sh; the whole suite is run again
 # against the copy and must fail (the mutant is "killed"). A mutant whose marker is gone fails this test: the guard
 # moved, so the mutant must be updated, never dropped. Usage (repository root): bash scripts/tests/evidence.test.sh
 # shellcheck disable=SC1090,SC2034  # the library under test is a variable (mutant runs swap it); state keys are read by the library
@@ -220,6 +220,43 @@ CF=$(ctr $'N1\tm\tnegative_control\tmandatory\texpect=FAILED;token=J4\tc')
 gate tamper "a negative control whose judgment printed DONE (suffixed): FAILED" FAILED "ev_verify N1 -- bash -c 'echo \"J4_DONE (one-row judgment, not a completion)\"; exit 0'"
 gate positive "a negative control that FAILED as designed (suffixed line): DONE" DONE "ev_verify N1 -- bash -c 'echo \"J4_FAILED (one-row judgment, not a completion)\"; exit 1'"
 
+# ---------------------------------------------------------------- self-gate (Stage B, B-4a)
+# a tree with the library under test, the real gate and lint; a step script there calls ev_contract (or ev_pre first)
+sgt(){ rm -rf "$T/sg"; mkdir -p "$T/sg/scripts/lib" "$T/sg/scripts/steps" "$T/sg/docs/validation/contracts" "$T/sg/bin"
+  cp "$LIB" "$T/sg/scripts/lib/evidence.sh"; cp "$SRC/scripts/ci-selftest.sh" "$SRC/scripts/lookup-lint.sh" "$T/sg/scripts/"
+  cp "$SRC/docs/validation/assurance.conf" "$SRC/docs/validation/lint-exemptions.tsv" "$T/sg/docs/validation/"
+  printf '%s\n' "$HDR" $'S1\tm\tcmd\tmandatory\trc=0\tc' > "$T/sg/docs/validation/contracts/sg.tsv"
+  printf '%s\n' '#!/usr/bin/env bash' 'set -uo pipefail' '. scripts/lib/evidence.sh' "$1" > "$T/sg/scripts/steps/sg.sh"; }
+sgrun(){ (cd "$T/sg" && unset _EV_GATE_RC && env EV_HOME="$T/sgh$n" PATH="${2:-$PATH}" bash scripts/steps/sg.sh 2>&1); }
+printf '%s\n' '#!/usr/bin/env bash' 'echo "ShellCheck - shell script analysis tool"; echo "version: 0.10.0"' > "$T/sc010"; chmod +x "$T/sc010"
+sgt 'ev_contract docs/validation/contracts/sg.tsv m && echo CONTRACT_LOADED'
+o=$(sgrun); grep -qx CONTRACT_LOADED <<<"$o" && ok pre "self-gate PASS: a clean step script loads its contract" || ko pre "self-gate pass: $o"
+sgt 'unused=1
+ev_contract docs/validation/contracts/sg.tsv m && echo CONTRACT_LOADED'
+o=$(sgrun); ! grep -q CONTRACT_LOADED <<<"$o" && grep -q 'self-gate FAILED' <<<"$o" && grep -q 'SC2034' <<<"$o" && ok pre "self-gate FAIL: a ShellCheck finding in the running script refuses the contract (FAILED, rule named)" || ko pre "self-gate fail: $o"
+sgt 'ev_pre first -- true; ev_pre_end || exit 1; unused=1; echo AFTER_PRE'
+o=$(sgrun); ! grep -q AFTER_PRE <<<"$o" && grep -q 'FAIL  pre self-gate' <<<"$o" && ok pre "self-gate runs before the first precondition: a finding stops at ev_pre_end" || ko pre "self-gate pre: $o"
+mkdir -p "$T/sgbin"; cp "$T/sc010" "$T/sgbin/shellcheck"
+sgt 'ev_contract docs/validation/contracts/sg.tsv m && echo CONTRACT_LOADED'
+o=$(sgrun x "$T/sgbin:$PATH"); ! grep -q CONTRACT_LOADED <<<"$o" && grep -q 'self-gate OPEN' <<<"$o" && ok pre "self-gate OPEN: ShellCheck 0.10.0 (not the pin) refuses the contract" || ko pre "self-gate 0.10: $o"
+sgt 'ev_pre a -- true; ev_pre b -- true; ev_pre_end && ev_contract docs/validation/contracts/sg.tsv m && echo TWICE'
+o=$(sgrun); grep -qx TWICE <<<"$o" && [ "$(grep -c 'EVIDENCE ci-selftest' <<<"$o")" = 1 ] && ok pre "self-gate runs once per process (second contract call not re-gated)" || ko pre "self-gate once: $o"
+# sa_merge_facts (Stage B, B-1) on a synthetic repository: the commit that added evidence.sh, its parent, the
+# non-exempt step scripts in THAT commit's tree; the environment is never read; a missing input is OPEN (exit 2)
+SF(){ (unset SA_MERGE SA_PARENT SA_N_EVID; export SA_MERGE="${3:-}"; cd "$SRC" && WP6_SV_INNER=1 WP6_SV_FUNCS_ONLY=1 . scripts/steps/wp6-assure-a-verify.sh > /dev/null 2>&1
+  cd "$1" && sa_merge_facts > /dev/null 2>&1; echo "rc=$? $SA_MERGE ${SA_PARENT:-} ${SA_N_EVID:-}"); }
+G=$T/sfr; mkdir -p "$G/scripts/lib" "$G/scripts/steps" "$G/docs/validation"; git -C "$G" init -q; gc(){ git -C "$G" add -A && git -C "$G" -c user.name=t -c user.email=test commit -qm "$1"; }
+echo a > "$G/README"; gc c1; c1=$(git -C "$G" rev-parse HEAD)
+printf 'lint\tpath\tfinding\nevidence-lint\tscripts/steps/x.sh\tF-052\n' > "$G/docs/validation/lint-exemptions.tsv"
+: > "$G/scripts/lib/evidence.sh"; : > "$G/scripts/steps/a.sh"; : > "$G/scripts/steps/b.sh"; : > "$G/scripts/steps/x.sh"; : > "$G/scripts/steps/c.txt"; gc c2; c2=$(git -C "$G" rev-parse HEAD)
+: > "$G/scripts/steps/later.sh"; gc c3
+[ "$(SF "$G")" = "rc=0 $c2 $c1 2" ] && ok positive "sa_merge_facts: merge commit, parent, and 2 non-exempt step scripts counted in the merge commit's tree (a later script ignored)" || ko positive "sa_merge_facts: $(SF "$G")"
+[ "$(SF "$G" x "$C")" = "rc=0 $c2 $c1 2" ] && ok tamper "sa_merge_facts: an SA_MERGE in the environment is ignored (derived from git)" || ko tamper "sa_merge_facts env: $(SF "$G" x "$C")"
+H=$T/sfn; mkdir -p "$H"; git -C "$H" init -q; echo a > "$H/f"; git -C "$H" add -A; git -C "$H" -c user.name=t -c user.email=test commit -qm c
+[[ "$(SF "$H")" == "rc=2 "* ]] && ok missing "sa_merge_facts: no commit added evidence.sh: exit 2 (OPEN), nothing set" || ko missing "sa_merge_facts none: $(SF "$H")"
+I=$T/sfi; mkdir -p "$I/scripts/lib"; git -C "$I" init -q; : > "$I/scripts/lib/evidence.sh"; git -C "$I" add -A; git -C "$I" -c user.name=t -c user.email=test commit -qm c
+[[ "$(SF "$I")" == "rc=2 "* ]] && ok missing "sa_merge_facts: a root commit (no parent) and no exemption file: exit 2 (OPEN)" || ko missing "sa_merge_facts root: $(SF "$I")"
+
 # ---------------------------------------------------------------- mutants
 if [ -z "${EV_LIB_UNDER_TEST:-}" ]; then
   M=('M1 drop the comparison of expected values|/# @M1$/s/elif \[ "\$got" != "\$v" \]/elif false/'
@@ -232,7 +269,8 @@ if [ -z "${EV_LIB_UNDER_TEST:-}" ]; then
      'M8 token printed before the checks|/# @M8$/s/^/  echo "${name}_DONE"; /'
      'M9 absent list read as empty|/# @M9$/s/echo ABSENT; return 0;/echo EMPTY; return 0;/'
      'M10 transcript written to one fixed file per mode|/# @M10$/s/.*/  f=$d\/$m.txt; : > "$f" # @M10/'
-     'M11 preconditions merged into one message|/# @M11$/s/.*/  _EV_PRE_FAILS=1; echo "  FAIL  a precondition failed" # @M11/')
+     'M11 preconditions merged into one message|/# @M11$/s/.*/  _EV_PRE_FAILS=1; echo "  FAIL  a precondition failed" # @M11/'
+     'M12 self-gate result ignored by ev_contract (Stage B)|/# @M12$/s/_ev_self_gate >\&2 \|\|/_ev_self_gate >\&2; true ||/')
   # mut_apply EXPR SRC OUT: a mutant counts only if sed succeeded and exactly one line changed.
   # (A failed sed leaves an empty file that every suite "kills": that is a vacuous kill, found in B-0 of this build.)
   mut_apply() { sed -E "$1" "$2" > "$3" 2> "$3.err" || { echo "sed failed: $(head -1 "$3.err")"; return 1; }

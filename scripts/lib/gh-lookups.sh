@@ -8,8 +8,13 @@
 #   gh_run_pick LIST EVENT       the id of the single run of EVENT in LIST (empty if not exactly one)
 #   gh_watch RUN [SECONDS]       wait until the run is completed (default 3600 s); prints "<status> <conclusion>";
 #                                exit 0 completed, 2 timeout or unreadable. Never treats a conclusion as evidence.
-#   gh_jobs RUN                  the run's jobs answer {"jobs":[...]} (all pages)
-#   gh_job_id RUN NAME           the id of the single job named NAME (exit 2 unless exactly one)
+#   gh_jobs RUN [ATTEMPT]        the jobs of that run attempt: {"attempt":N,"jobs":[...]} (all pages). Without ATTEMPT
+#                                the run's current attempt is read ONCE (run_attempt), pinned for every page and
+#                                printed "attempt=N" on stderr (Stage B, B-3: a re-run cannot change what is read)
+#   gh_run_attempt RUN           the run's current attempt; a step script reads it once and passes it to every later read
+#   gh_job_id RUN NAME [ATTEMPT] the id of the single job named NAME in that attempt (exit 2 unless exactly one); the
+#                                pinned attempt is printed "attempt=N" on stderr. New step scripts pass ATTEMPT
+#                                (scripts/lookup-lint.sh L-ATT)
 #   gh_log JOB FILE              the job log as rendered by GitHub, normalised (escape sequences, carriage returns and the
 #                                leading timestamps removed), with retries; exit 2 and no FILE when unreadable
 #   gh_norm                      that normalisation, stdin to stdout (tests use it on the stored real-log fixtures)
@@ -17,7 +22,9 @@
 #                                "##[group]Run ..." block up to the next step. Exit 2 unless exactly one step matches
 #   gh_pr_state PR               "state=<s> head=<sha> mergeable_state=<m>"
 #   gh_merge_exact PR HEAD       squash-merge only if the PR head is HEAD (also enforced by GitHub through sha=)
-#   gh_active_runs [WORKFLOW]    runs of WORKFLOW queued, in progress, waiting, requested, pending or action_required (a count)
+#   gh_active_runs [WORKFLOW]    runs of WORKFLOW queued, in progress, waiting, requested, pending or action_required: the
+#                                number of DISTINCT run ids on stdout; one line "id status created_at event head_sha7"
+#                                per run on stderr (Stage B, B-2: a count alone cannot be checked)
 #   gh_pending RUN               number of pending deployments of the run; gh_deployments_since ENV ISO: deployments
 #                                to ENV created at or after ISO (count)
 # Repository and workflow come from docs/validation/assurance.conf (ev_conf in scripts/lib/evidence.sh).
@@ -44,18 +51,27 @@ gh_watch(){ # RUN [SECONDS]
     case "$s" in completed*) echo "$s"; return 0;; esac
     [ "$t" -ge "$lim" ] && { echo "${s:-unreadable} (not completed after $lim s)"; return 2; }
     sleep 15; t=$((t + 15)); done; }
+gh_run_attempt(){ # RUN: the run's current attempt (a positive number), read once; exit 2 when unreadable
+  local r a; r=$(_gh_repo) || return 2
+  a=$(gh api "repos/$r/actions/runs/$1" --jq '.run_attempt' 2> /dev/null) || return 2
+  [[ "$a" =~ ^[1-9][0-9]*$ ]] || return 2; echo "$a"; }
 gh_jobs(){ # RUN [ATTEMPT]: the jobs of that attempt (pinned evidence, Stage A S-16: a re-run replaces the latest attempt's
-  # jobs and logs, so evidence from an earlier attempt must name it); without ATTEMPT, the latest attempt
-  local r p=1 all='[]' j u
-  r=$(_gh_repo) || return 2; u="repos/$r/actions/runs/$1/jobs"
-  if [ -n "${2:-}" ]; then [[ "$2" =~ ^[1-9][0-9]*$ ]] || return 2; u="repos/$r/actions/runs/$1/attempts/$2/jobs"; fi
+  # jobs and logs, so evidence from an earlier attempt must name it). Without ATTEMPT the current attempt is read once and
+  # pinned (Stage B, B-3), so every page comes from one attempt and the caller's artifact can name it.
+  local r p=1 all='[]' j u a=${2:-}
+  r=$(_gh_repo) || return 2
+  if [ -z "$a" ]; then a=$(gh_run_attempt "$1") || { echo "gh_jobs: run $1: attempt unreadable" >&2; return 2; }
+    echo "attempt=$a (run $1, pinned at read time)" >&2; fi
+  [[ "$a" =~ ^[1-9][0-9]*$ ]] || return 2
+  u="repos/$r/actions/runs/$1/attempts/$a/jobs"
   while :; do j=$(gh api "$u?per_page=100&page=$p" 2> /dev/null) || return 2
     all=$(jq -c --argjson a "$all" '$a + .jobs' <<<"$j") || return 2
     [ "$(jq '.jobs | length' <<<"$j")" -lt 100 ] && break; p=$((p + 1)); done
-  jq -c '{jobs: .}' <<<"$all"; }
-gh_job_id(){ # RUN NAME [ATTEMPT]: the id of the one job with that exact name (in that attempt)
+  jq -c --argjson n "$a" '{attempt: $n, jobs: .}' <<<"$all"; }
+gh_job_id(){ # RUN NAME [ATTEMPT]: the id of the one job with that exact name in that attempt (pinned when not given)
   local js id
   js=$(gh_jobs "$1" "${3:-}") || return 2
+  [ -z "${3:-}" ] || echo "attempt=$3 (run $1, given)" >&2
   id=$(jq -r --arg n "$2" '[.jobs[] | select(.name == $n)] | if length == 1 then .[0].id else empty end' <<<"$js")
   [ -n "$id" ] || return 2; echo "$id"; }
 gh_job_bound(){ # RUN NAME ATTEMPT SHA: the id of the one job NAME of that run ATTEMPT, only if the API reports that job
@@ -94,13 +110,17 @@ gh_merge_exact(){ # PR HEAD
   r=$(_gh_repo) || return 2; st=$(gh_pr_state "$1") || return 2
   [[ " $st " == *" head=$2 "* ]] || { echo "gh_merge_exact: PR $1 is not at $2 ($st); not merged"; return 1; }
   gh api -X PUT "repos/$r/pulls/$1/merge" -f merge_method=squash -f sha="$2" --jq '"merged=\(.merged) sha=\(.sha)"'; }
-gh_active_runs(){ # [WORKFLOW]: number of runs of WORKFLOW that are queued, in progress, waiting or requested (exit 2 unreadable)
-  local r wf=${1:-} n t=0 st x
+gh_active_runs(){ # [WORKFLOW]: number of distinct runs of WORKFLOW that are queued, in progress, waiting, requested,
+  # pending or action_required (exit 2 unreadable). A run seen under two statuses (it moved between queries) counts once.
+  local r wf=${1:-} st x all='[]'
   r=$(_gh_repo) || return 2; wf=${wf:-$(ev_conf LZ_CI_WORKFLOW)}; wf=${wf##*/}
   for st in queued in_progress waiting requested pending action_required; do
-    x=$(gh api "repos/$r/actions/workflows/$wf/runs?status=$st&per_page=1" --jq '.total_count' 2> /dev/null) || return 2
-    [[ "$x" =~ ^[0-9]+$ ]] || return 2; t=$((t + x)); done
-  echo "$t"; }
+    x=$(gh api "repos/$r/actions/workflows/$wf/runs?status=$st&per_page=100" 2> /dev/null) || return 2
+    jq -e '.workflow_runs | type == "array"' > /dev/null 2>&1 <<<"$x" || return 2
+    [ "$(jq '.total_count' <<<"$x")" -le 100 ] 2> /dev/null || return 2   # more than one page: not read completely
+    all=$(jq -c --argjson a "$all" --arg s "$st" '$a + [.workflow_runs[] | {id, status: (.status // $s), created_at, event, h: ((.head_sha // "") | .[0:7])}]' <<<"$x") || return 2; done
+  jq -r 'unique_by(.id) | .[] | "\(.id) \(.status) \(.created_at) \(.event) \(.h)"' <<<"$all" >&2
+  jq 'unique_by(.id) | length' <<<"$all"; }
 gh_pending(){ local r; r=$(_gh_repo) || return 2; gh api "repos/$r/actions/runs/$1/pending_deployments" --jq 'length' 2> /dev/null || return 2; }
 gh_deployments_since(){ local r; r=$(_gh_repo) || return 2
   gh api "repos/$r/deployments?environment=$1&per_page=100" 2> /dev/null | jq --arg t "$2" '[.[] | select(.created_at >= $t)] | length' || return 2; }

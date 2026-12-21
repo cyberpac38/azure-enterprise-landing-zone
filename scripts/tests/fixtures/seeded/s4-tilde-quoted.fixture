@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Seeded fixture S4 (Stage B, B-4): a quoted tilde is not expanded, so the file lands in a directory literally named
+# "~" (the SC2088 class: 10 hits in historical step scripts). Expected: ci-selftest.sh file FAIL naming SC2088.
+set -uo pipefail
+cp "${1:-/dev/null}" "~/copy.txt"

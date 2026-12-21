@@ -75,7 +75,26 @@ artifact checksum, and evaluates the artifact again.
   earlier step scripts are exempt under F-052 until Stage R, each with a row in `exemption-justifications.tsv`.
 - It is a text lint, not a parser. A token assembled at run time, a log fetch spelled differently, a multi-line
   `{ ...; } || stop` or a path held in a variable pass it. Those are listed in `assurance-bypasses.tsv`; the gate and
-  review are the second line, Stage B the third.
+  review are the second line. ShellCheck (Stage B) does not detect them either; they are re-targeted to Stage C
+  control-diff.
 - The gate judges what the contract asks for. A weak contract is caught by review and E4, not by the gate.
 - A command row trusts the command's own exit code. A test suite that wrongly exits 0 is caught by its mutants, not
   here.
+- **Self-gate (Stage B).** `ev_contract`, and the first `ev_pre`, `ev_pre_eq`, `ev_require_state` or
+  `ev_forbid_state` of a process, run `scripts/ci-selftest.sh file "$0"` once: `bash -n`, ShellCheck at the version
+  pinned in `assurance.conf` (unless the path is a `shellcheck` row in `lint-exemptions.tsv`), L-ATT for step scripts,
+  and the email scan. FAIL stops the script before any precondition or contract is recorded; a missing or wrong
+  ShellCheck is OPEN and also stops it. Scripts under `scripts/tests/` are not gated (they source the library).
+- **`scripts/ci-selftest.sh` is the only list of CI self-tests.** The CI selftest job installs the pinned ShellCheck
+  (sha256 checked) and runs `ci-selftest.sh all "$BASE_SHA"`. `scan` mode holds the tree checks: ShellCheck over every
+  tracked `.sh` file except the `shellcheck` exemptions, a stale or untracked exemption fails, the email scan over
+  tracked files, and L-ATT on step scripts added or modified since the fixed L-ATT baseline. Each run writes one
+  `ci-selftest` record.
+- **L-ATT scope.** `lookup-lint.sh --att` refuses a `gh_jobs` or `gh_job_id` call without an explicit attempt. It runs
+  on every tracked step script whose content differs from its blob at the fixed baseline `LZ_LATT_BASE` of
+  `assurance.conf` (92497db, the accepted Stage A merge), or that is absent there, and on the running script
+  (self-gate). The baseline must be a full commit id that exists and is an ancestor of HEAD, else OPEN; it does not
+  depend on the CI event. The accepted Stage A script `wp6-assure-a.sh` (5 attempt-less calls) is kept byte-identical
+  and so not checked; any edit or rename of it brings it under the rule. Moving the baseline needs an edit of
+  `assurance.conf` and of the pin in `ci-selftest.test.sh`, both visible in review.
+- ShellCheck runs at `-S warning`. Info and style findings are not enforced.

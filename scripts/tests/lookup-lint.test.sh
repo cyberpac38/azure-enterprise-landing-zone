@@ -34,5 +34,27 @@ out=$(bash scripts/lookup-lint.sh "$T/empty" 2>&1); grep -qE "^EVIDENCE lookup-l
 out=$(LOOKUP_LINT_NO_EXEMPT=1 bash scripts/lookup-lint.sh 2>&1)
 for f in wp6-step5.sh wp6-step5a.sh wp6-step5d.sh wp6-step5f1.sh; do
   grep -qF "scripts/steps/$f:[management-group subscription show" <<<"$out" && echo "ok    real copy found: $f" || { echo "FAIL  real copy not found: $f"; bad=1; }; done
-[ $bad = 0 ] && echo "PASS  lookup-lint self-test: $nf rules each refused in a new script and allowed in the helper; exemptions, comments and 4 real Step 5 copies checked; exempt list from lint-exemptions.tsv" \
+# L-ATT (Stage B, B-3): attempt-less gh_jobs / gh_job_id calls refused, the compliant calls pass, comments ignored
+att(){ # LABEL WANT-RC FILE-CONTENT [MUTANT-LINT]
+  local o rc; printf '%s\n' "$3" > "$T/att.sh"; o=$(bash "${4:-scripts/lookup-lint.sh}" --att "$T/att.sh" 2>&1); rc=$?
+  [ "$rc" = "$2" ] && echo "ok    L-ATT $1" || { echo "FAIL  L-ATT $1: rc=$rc $o"; bad=1; }; }
+att "gh_job_id without an attempt refused" 1 'j=$(gh_job_id "$run" selftest)'
+att "gh_jobs without an attempt refused" 1 'gh_jobs "$run" > "$(W jobs.json)"'
+att "a quoted job name with spaces is one argument; still refused without an attempt" 1 'j=$(gh_job_id "$run" "plan ($s)")'
+att "an unreadable argument (command substitution) refused, fail closed" 1 'j=$(gh_job_id $(cat r) a b)'
+att "a redirection is not an attempt (gh_jobs \"\$run\" 2> f) refused" 1 'js=$(gh_jobs "$run" 2> /dev/null)'
+att "an empty literal attempt (\"\") is no attempt: refused" 1 'j=$(gh_job_id "$run" selftest "")'
+att "gh_job_id with an attempt passes" 0 'j=$(gh_job_id "$run" "plan ($s)" "$att")'
+att "gh_jobs with an attempt passes" 0 'gh_jobs "$run" "$att" > "$(W jobs.json)"'
+att "gh_job_bound (attempt in its signature) passes" 0 'l=$(gh_job_bound "$run" "$j" "$att" "$sha")'
+att "a comment line is ignored" 0 '  # gh_job_id "$run" selftest'
+o=$(bash scripts/lookup-lint.sh --att "$T/missing.sh" 2>&1); [ $? = 2 ] && echo "ok    L-ATT an unreadable file gives exit 2 (OPEN)" || { echo "FAIL  L-ATT unreadable: $o"; bad=1; }
+o=$(bash scripts/lookup-lint.sh --att scripts/steps/wp6-assure-a.sh 2>&1)
+[ $? = 1 ] && [ "$(grep -o 'L-ATT gh_job' <<<"$o" | grep -c .)" = 5 ] && echo "ok    L-ATT finds the 5 real attempt-less calls in the Stage A record (which it does not scan by default)" || { echo "FAIL  L-ATT real calls: $o"; bad=1; }
+sed 's/\[ "\$fn" = gh_job_id \] && want=3/true/' scripts/lookup-lint.sh > "$T/latt-m1.sh"
+if [ "$(diff scripts/lookup-lint.sh "$T/latt-m1.sh" | grep -c '^>')" = 1 ]; then mkdir -p "$T/lib"; cp scripts/lib/evidence.sh "$T/lib/"
+  printf '%s\n' 'j=$(gh_job_id "$run" selftest)' > "$T/att.sh"; bash "$T/latt-m1.sh" --att "$T/att.sh" > /dev/null 2>&1; mrc=$?
+  [ "$mrc" != 1 ] && echo "ok    mutant LATT1 (gh_job_id needs only 2 arguments) killed" || { echo "FAIL  mutant LATT1 SURVIVED"; bad=1; }
+else echo "FAIL  mutant LATT1 not applied (update the mutant)"; bad=1; fi
+[ $bad = 0 ] && echo "PASS  lookup-lint self-test: $nf rules each refused in a new script and allowed in the helper; exemptions, comments and 4 real Step 5 copies checked; exempt list from lint-exemptions.tsv; L-ATT refuses attempt-less calls" \
   || { echo "FAIL  lookup-lint self-test"; exit 1; }

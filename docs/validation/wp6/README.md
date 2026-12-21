@@ -330,8 +330,46 @@ if the apply step ran. Approve the 4 deployments only during the `merge` mode of
 
 1. `pr` (about 55 min): `bash ~/wp6-stage-a/wp6-assure-a.sh pr` from the repository root, then paste the output.
 2. Owner review of the pr evidence. An OPEN validator: `revalidate` (no commit).
-3. `merge` with the owner's authorization: `WP6_SA_GO=merge-<PR> bash ~/wp6-stage-a/wp6-assure-a.sh merge`.
+3. `merge` with the owner's authorization: `WP6_SB_GO=merge-<PR> bash ~/wp6-stage-b/wp6-assure-b.sh merge`. For each of
+   the 4 production deployment requests, one at a time, the script checks that it belongs to the merge push run and to
+   one of the 4 expected apply jobs, prints the request and its safety evidence, and pauses. The owner approves only
+   that deployment in GitHub (environment protection unchanged; the script never approves, rejects or cancels). The
+   script then requires that job's compare to succeed and its apply step to be skipped before it presents the next
+   request. A failed compare, an apply that ran, a changed request or an apply job started without being presented
+   stops at once with the evidence kept; the owner then rejects or cancels in GitHub.
 4. Independent verification on a fresh clone of main: `v1`, `v2`, `v4`, `v5`, `v3` (live dispatch, only with
    `WP6_SV_V3_GO=dispatch` after V3-pre passes), optional `v6`, then `report`.
 5. Stage A acceptance request with the evidence list of the bootstrap contract (section 12). F-051 stays planned until
    Stage R.
+
+## Engineering assurance Stage B: the pre-execution gate and the one self-test list (F-051, F-054; Stage A obligations O1-O5)
+
+Stage B is bootstrap assurance (BS1-BS6), not full framework assurance: Stage C control-diff and Stage R are still open,
+and F-051 stays planned until Stage R. Owner decisions 2026-12-20: D1 = A (no `assure.sh`, receipts, Assured-By trailer,
+pre-push hook, actionlint or `tf.sh`), D2 (only an evidenced Cat 1 reopens accepted work), D3 (15 explicit ShellCheck
+exemptions under F-054), D4 (ShellCheck 0.11.0 installed by the owner with pins).
+
+| Item | What it does | Proved by |
+|---|---|---|
+| `scripts/ci-selftest.sh all` | The only list of CI self-tests (21 checks), then sh-lint (`bash -n`, ShellCheck at the `assurance.conf` pin, `-S warning`) on every tracked `.sh` file except the 15 F-054 exemptions, the email scan on every tracked file, and L-ATT on step scripts added or modified since the fixed baseline `LZ_LATT_BASE` (92497db). The CI selftest job installs the pinned ShellCheck (sha256 checked) and runs only this. One `ci-selftest` EVIDENCE record. | `ci-selftest.test.sh` (seeded defects C0, S1-S6, OPEN cases, stale and untracked exemptions, L-ATT baseline cases, mutants CS1, CS2, LATT2, LATT3); contract rows P1, P3, P8, P11 |
+| Self-gate | `ev_contract` and the first precondition run `ci-selftest.sh file "$0"` once; FAIL or OPEN stops the script before anything is recorded | `evidence.test.sh` self-gate cases, mutant M12; row P4 |
+| Attempt pin | `gh_jobs` and `gh_job_id` without an attempt read the run's attempt once, pin it and print `attempt=N`; lookup-lint `--att` refuses an attempt-less call in step scripts | `gh-lookups.test.sh` (GL1), `lookup-lint.test.sh` (LATT1); row P18 |
+| Active-run list | `gh_active_runs` lists every run it counts (id, status, time, event, head), each once | `gh-lookups.test.sh` (GL5); verify BV4 |
+| V5 self-derivation | the Stage A verify V5 derives the merge commit, its parent and the scope count from git and checks exactly the 8 merge rows | `evidence.test.sh` synthetic repositories; verify BV3 (real ledger, no SA_* in the environment) |
+| Retrospective | `docs/validation/bootstrap-retro.tsv`: B-0 and the 20 `.sh` files of the Stage A commit at 92497db; one Cat 3 row (2 SC2034 in `wp6-assure-a-verify.sh`, fixed in Stage B), no Cat 1 | row P5 re-measures every row |
+
+L-ATT applies to every step script added or modified since the fixed baseline commit `LZ_LATT_BASE` of
+`docs/validation/assurance.conf` (92497db, the accepted Stage A merge; verified to exist and to be an ancestor of HEAD,
+else OPEN). A script whose content still equals its blob at that commit is not checked, so the accepted Stage A record
+`wp6-assure-a.sh` (5 attempt-less calls) is kept unchanged; any edit or rename of it brings it under the rule. The residual risks of the dropped mechanisms are rows 1, 2, 3, 6 and 7 of `assurance-bypasses.tsv`.
+
+### Owner steps (each needs the owner's own command; nothing runs automatically)
+
+1. `pr`: `bash ~/wp6-stage-b/wp6-assure-b.sh pr` from the repository root (ShellCheck 0.11.0 on PATH), then paste the output.
+2. Owner review of the pr evidence. An OPEN validator: `revalidate` (no commit).
+3. `merge` with the owner's authorization: `WP6_SB_GO=merge-<PR> bash ~/wp6-stage-b/wp6-assure-b.sh merge`. The script
+   approves each of the 4 production deployment requests itself, only after checking that it belongs to the merge push
+   run and to one of the 4 expected apply jobs, then requires that job's compare to succeed and its apply step to be
+   skipped. Any other outcome rejects the pending requests, cancels the run and stops. Do not approve in GitHub.
+4. Independent verification on a fresh clone of main: `bv1`, `bv2`, `bv3`, `bv4`, `bv5` (your planted defect), `report`.
+5. Stage B acceptance request.

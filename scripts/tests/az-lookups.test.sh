@@ -4,7 +4,11 @@
 # Each case replays a Step 5 defect where one applies. No Azure access; fixture IDs are not real identifiers.
 set -uo pipefail
 . scripts/lib/az-lookups.sh
-LZ_RETRY_SLEEP=0; LZ_COST_SLEEP=0; bad=0; n=0
+# shellcheck disable=SC2034  # read by the sourced library under test (retry back-off)
+LZ_RETRY_SLEEP=0
+# shellcheck disable=SC2034  # read by the sourced library under test (cost back-off)
+LZ_COST_SLEEP=0
+bad=0; n=0
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 S=sub-0002; TID=tenant-0001
 # Stub az: behaviour from files in $T. $T/fail-N = fail the next N calls of any read. $T/child-<mg> = subscription is a
@@ -67,7 +71,9 @@ reset; echo '[]' > "$T/accounts"; lz_sub_by_name sub-lz > /dev/null;            
 
 # lz_tfvars (Step 5 defect 3: re-plan without the subscription variables)
 ( unset TF_VAR_subscription_id TF_VAR_subscription_id_lz1 TF_VAR_state_owner_object_id TF_VAR_tag_owner
-  lz_tfvars s1 s2 o1; echo "$TF_VAR_subscription_id|$TF_VAR_subscription_id_lz1|$TF_VAR_state_owner_object_id|$TF_VAR_tag_owner|$TF_INPUT" ) > "$T/tv"
+  lz_tfvars s1 s2 o1
+  # shellcheck disable=SC2154  # exported by lz_tfvars, the function under test
+  echo "$TF_VAR_subscription_id|$TF_VAR_subscription_id_lz1|$TF_VAR_state_owner_object_id|$TF_VAR_tag_owner|$TF_INPUT" ) > "$T/tv"
 eq "tfvars: all four exported" "$(cat "$T/tv")" "s1|s2|o1|cyber38|0"
 lz_tfvars s1 "" o1; eq "tfvars: an empty value returns non-zero" "$?" 1
 
