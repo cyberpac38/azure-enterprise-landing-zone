@@ -351,7 +351,7 @@ exemptions under F-054), D4 (ShellCheck 0.11.0 installed by the owner with pins)
 
 | Item | What it does | Proved by |
 |---|---|---|
-| `scripts/ci-selftest.sh all` | The only list of CI self-tests (21 checks), then sh-lint (`bash -n`, ShellCheck at the `assurance.conf` pin, `-S warning`) on every tracked `.sh` file except the 15 F-054 exemptions, the email scan on every tracked file, and L-ATT on step scripts added or modified since the fixed baseline `LZ_LATT_BASE` (92497db). The CI selftest job installs the pinned ShellCheck (sha256 checked) and runs only this. One `ci-selftest` EVIDENCE record. | `ci-selftest.test.sh` (seeded defects C0, S1-S6, OPEN cases, stale and untracked exemptions, L-ATT baseline cases, mutants CS1, CS2, LATT2, LATT3); contract rows P1, P3, P8, P11 |
+| `scripts/ci-selftest.sh all` | The only list of CI self-tests (22 checks since Stage B r4), then sh-lint (`bash -n`, ShellCheck at the `assurance.conf` pin, `-S warning`) on every tracked `.sh` file except the 15 F-054 exemptions, the email scan on every tracked file, and L-ATT on step scripts added or modified since the fixed baseline `LZ_LATT_BASE` (92497db). The CI selftest job installs the pinned ShellCheck (sha256 checked) and runs only this. One `ci-selftest` EVIDENCE record. | `ci-selftest.test.sh` (seeded defects C0, S1-S6, OPEN cases, stale and untracked exemptions, L-ATT baseline cases, mutants CS1, CS2, LATT2, LATT3); contract rows P1, P3, P8, P11 |
 | Self-gate | `ev_contract` and the first precondition run `ci-selftest.sh file "$0"` once; FAIL or OPEN stops the script before anything is recorded | `evidence.test.sh` self-gate cases, mutant M12; row P4 |
 | Attempt pin | `gh_jobs` and `gh_job_id` without an attempt read the run's attempt once, pin it and print `attempt=N`; lookup-lint `--att` refuses an attempt-less call in step scripts | `gh-lookups.test.sh` (GL1), `lookup-lint.test.sh` (LATT1); row P18 |
 | Active-run list | `gh_active_runs` lists every run it counts (id, status, time, event, head), each once | `gh-lookups.test.sh` (GL5); verify BV4 |
@@ -367,9 +367,25 @@ else OPEN). A script whose content still equals its blob at that commit is not c
 
 1. `pr`: `bash ~/wp6-stage-b/wp6-assure-b.sh pr` from the repository root (ShellCheck 0.11.0 on PATH), then paste the output.
 2. Owner review of the pr evidence. An OPEN validator: `revalidate` (no commit).
-3. `merge` with the owner's authorization: `WP6_SB_GO=merge-<PR> bash ~/wp6-stage-b/wp6-assure-b.sh merge`. The script
-   approves each of the 4 production deployment requests itself, only after checking that it belongs to the merge push
-   run and to one of the 4 expected apply jobs, then requires that job's compare to succeed and its apply step to be
-   skipped. Any other outcome rejects the pending requests, cancels the run and stops. Do not approve in GitHub.
+3. `merge` with the owner's authorization. The script never approves, rejects or cancels (owner decision 4, S-25): it
+   checks and presents each production deployment request, the owner approves it in GitHub, and the script verifies the
+   job afterwards (compare success, apply skipped).
 4. Independent verification on a fresh clone of main: `bv1`, `bv2`, `bv3`, `bv4`, `bv5` (your planted defect), `report`.
 5. Stage B acceptance request.
+
+### Stage B merge result (2026-12-22) and r4 (F-055, F-056)
+
+PR #44 was merged as `cbca6ce` (tree = the reviewed head). Push run 51073092619: all 4 compares success, all 4 applies
+skipped, no Azure change, platform-validate PASS on main; but **M3 FAILED and the merge ended STAGEB_MERGE_FAILED**. The
+runner stopped on GitHub's post-approval state `queued` (F-055), C1 was not run, and requests 2-4 were approved after the
+stop (F-056; all 4 approvals by the owner's account, confirmed). That result stays FAILED and its evidence is kept; the r3
+runner `scripts/steps/wp6-assure-b.sh` and its contract are unchanged (it cannot run again: PR #44 is merged).
+
+r4 (owner decision 2026-12-22 14:33Z, Option B): `scripts/lib/deploy-approval.sh` decides each request from one snapshot
+and accepts `queued` only with a proven approval (request left pending, exactly one new review, every review approved for
+production by the one allowed reviewer, type User, deployment queued after the presentation in GitHub time, nothing else
+moving). `scripts/steps/wp6-assure-b-r4.sh` runs the C1 probe itself before OWNER ACTION and watches read-only after any
+stop. Order: `pr` (its first rows, RP0-RP4, read the real run 51073092619 again and replay the new decision on it before
+anything is pushed) -> owner review -> `merge` (the independent AC11 demonstration on the r4 push run) -> Stage B verify
+`bv1`-`bv5`, `report` -> owner acceptance. Contract
+`docs/validation/contracts/wp6-assure-b-r4.tsv`; tests `scripts/tests/deploy-approval.test.sh` (in `ci-selftest.sh all`).

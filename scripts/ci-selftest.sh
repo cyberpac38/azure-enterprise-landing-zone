@@ -121,6 +121,7 @@ bash scripts/evidence-lint.sh
 bash scripts/tests/evidence.test.sh
 bash scripts/tests/evidence-lint.test.sh
 bash scripts/tests/gh-lookups.test.sh
+bash scripts/tests/deploy-approval.test.sh
 bash scripts/tests/ci-selftest.test.sh'
   if [ "$MODE" = all ]; then
     while IFS= read -r c; do [ -n "$c" ] || continue; ns=$((ns + 1)); c=${c//@BASE/${base:-missing-base}}

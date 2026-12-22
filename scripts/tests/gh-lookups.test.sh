@@ -99,6 +99,29 @@ printf '##[group]Run a\nmark-a\n##[endgroup]\none\n##[group]Run b\nmark-b\n##[en
 put "GET repos/$R/actions/runs/7/pending_deployments" '[]'
 [ "$(L gh_pending 7)" = 0 ] && ok "pending deployments counted" || ko "pending"
 L gh_pending 78 > /dev/null 2>&1; [ $? = 2 ] && ok "pending deployments unreadable: exit 2" || ko "pending unreadable"
+# Stage B r4 (F-055): the reads behind the deployment-approval decision; each unreadable answer gives exit 2
+put "GET repos/$R/actions/runs/9" '{"event":"push","head_sha":"'"$A"'","run_attempt":1,"status":"in_progress","path":"x"}'
+[ "$(L gh_run_info 9)" = '{"event":"push","head_sha":"'"$A"'","run_attempt":1,"status":"in_progress"}' ] && ok "r4 run info: event, head, attempt, status" || ko "run info"
+put "GET repos/$R/actions/runs/10" '{"message":"Not Found"}'
+L gh_run_info 10 > /dev/null 2>&1; [ $? = 2 ] && ok "r4 run info without an attempt: exit 2" || ko "run info no attempt"
+put "GET repos/$R/actions/runs/9/pending_deployments" '[{"environment":{"name":"production"}}]'
+[ "$(L gh_pending_list 9 | jq -r '.[0].environment.name')" = production ] && ok "r4 pending list" || ko "pending list"
+put "GET repos/$R/actions/runs/10/pending_deployments" '{"message":"x"}'
+L gh_pending_list 10 > /dev/null 2>&1; [ $? = 2 ] && ok "r4 pending list that is not an array: exit 2" || ko "pending list object"
+put "GET repos/$R/actions/runs/9/approvals" '[{"state":"approved","environments":[{"name":"production"}],"user":{"login":"u","type":"User"}}]'
+[ "$(L gh_run_reviews 9 | jq length)" = 1 ] && ok "r4 review history" || ko "reviews"
+L gh_run_reviews 11 > /dev/null 2>&1; [ $? = 2 ] && ok "r4 review history unreadable: exit 2" || ko "reviews unreadable"
+put "GET repos/$R/deployments?sha=$A&environment=production&per_page=100&page=1" "$(jq -nc '[range(100) | {id: ., created_at: "t"}]')"
+put "GET repos/$R/deployments?sha=$A&environment=production&per_page=100&page=2" '[{"id":100,"created_at":"t"}]'
+[ "$(L gh_env_deployments "$A" production | jq length)" = 101 ] && ok "r4 deployments of a commit: all pages (101)" || ko "deployments pages"
+L gh_env_deployments short production > /dev/null 2>&1; [ $? = 2 ] && ok "r4 deployments of a short commit: exit 2" || ko "deployments short"
+put "GET repos/$R/deployments/77/statuses?per_page=100&page=1" '[{"state":"waiting","created_at":"2026-12-22T13:48:20Z","log_url":"u"}]'
+[ "$(L gh_deploy_statuses 77 | jq -r '.[0].state')" = waiting ] && ok "r4 deployment statuses" || ko "statuses"
+L gh_deploy_statuses 78 > /dev/null 2>&1; [ $? = 2 ] && ok "r4 deployment statuses unreadable: exit 2" || ko "statuses unreadable"
+printf 'HTTP/2.0 200 OK\r\nDate: Tue, 22 Dec 2026 13:49:16 GMT\r\n\r\n{}\n' > "$T/s/GET_rate_limit"
+[ "$(L gh_server_epoch)" = "$(date -u -d 2026-12-22T13:49:16Z +%s)" ] && ok "r4 GitHub time from the Date header" || ko "server epoch: $(L gh_server_epoch)"
+printf 'HTTP/2.0 200 OK\r\n\r\n{}\n' > "$T/s/GET_rate_limit"
+L gh_server_epoch > /dev/null 2>&1; [ $? = 2 ] && ok "r4 GitHub time without a Date header: exit 2" || ko "server epoch no date"
 # active runs (Stage B, B-2): distinct run ids across the 6 status queries; one diagnostic line per run on stderr
 AR(){ put "GET repos/$R/actions/workflows/terraform-ci.yml/runs?status=$1&per_page=100" "$2"; }
 for st in queued in_progress waiting requested pending action_required; do AR "$st" '{"total_count":0,"workflow_runs":[]}'; done

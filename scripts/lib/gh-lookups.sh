@@ -27,6 +27,13 @@
 #                                per run on stderr (Stage B, B-2: a count alone cannot be checked)
 #   gh_pending RUN               number of pending deployments of the run; gh_deployments_since ENV ISO: deployments
 #                                to ENV created at or after ISO (count)
+#   Stage B r4 (F-055), for scripts/lib/deploy-approval.sh, each a GET, JSON on stdout, exit 2 when unreadable:
+#   gh_run_info RUN              {event, head_sha, run_attempt, status} of the run
+#   gh_pending_list RUN          the run's pending deployment requests (array)
+#   gh_run_reviews RUN           the run's deployment review history (array: state, environments, user)
+#   gh_env_deployments SHA ENV   the deployments of commit SHA to environment ENV (array, all pages)
+#   gh_deploy_statuses ID        the statuses of one deployment (array, all pages)
+#   gh_server_epoch              GitHub's own clock (the Date header of GET /rate_limit) as epoch seconds
 # Repository and workflow come from docs/validation/assurance.conf (ev_conf in scripts/lib/evidence.sh).
 _gh_repo(){ ev_conf LZ_REPO; }
 gh_norm(){ sed -E $'s/\x1b\\[[0-9;?]*[ -/]*[@-~]//g; s/\x1b//g; s/\r$//; s/^\xef\xbb\xbf//; s/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//'; }
@@ -124,3 +131,26 @@ gh_active_runs(){ # [WORKFLOW]: number of distinct runs of WORKFLOW that are que
 gh_pending(){ local r; r=$(_gh_repo) || return 2; gh api "repos/$r/actions/runs/$1/pending_deployments" --jq 'length' 2> /dev/null || return 2; }
 gh_deployments_since(){ local r; r=$(_gh_repo) || return 2
   gh api "repos/$r/deployments?environment=$1&per_page=100" 2> /dev/null | jq --arg t "$2" '[.[] | select(.created_at >= $t)] | length' || return 2; }
+_gh_pages(){ # PATH [QUERY]: every page of an array endpoint, concatenated; exit 2 unreadable
+  local p=1 all='[]' j q=${2:+$2&}
+  while :; do j=$(gh api "$1?${q}per_page=100&page=$p" 2> /dev/null) || return 2
+    jq -e 'type == "array"' > /dev/null 2>&1 <<<"$j" || return 2
+    all=$(jq -c --argjson a "$all" '$a + .' <<<"$j") || return 2
+    [ "$(jq length <<<"$j")" -lt 100 ] && break; p=$((p + 1)); done
+  printf '%s\n' "$all"; }
+gh_run_info(){ local r o; r=$(_gh_repo) || return 2
+  o=$(gh api "repos/$r/actions/runs/$1" 2> /dev/null) || return 2
+  jq -ce '{event, head_sha, run_attempt, status} | select((.run_attempt | type) == "number")' <<<"$o" 2> /dev/null || return 2; }
+gh_pending_list(){ local r o; r=$(_gh_repo) || return 2
+  o=$(gh api "repos/$r/actions/runs/$1/pending_deployments" 2> /dev/null) || return 2
+  jq -ce 'select(type == "array")' <<<"$o" 2> /dev/null || return 2; }
+gh_run_reviews(){ local r o; r=$(_gh_repo) || return 2
+  o=$(gh api "repos/$r/actions/runs/$1/approvals" 2> /dev/null) || return 2
+  jq -ce 'select(type == "array")' <<<"$o" 2> /dev/null || return 2; }
+gh_env_deployments(){ local r; r=$(_gh_repo) || return 2; [[ "${1:-}" =~ ^[0-9a-f]{40}$ ]] || return 2
+  _gh_pages "repos/$r/deployments" "sha=$1&environment=$2"; }
+gh_deploy_statuses(){ local r; r=$(_gh_repo) || return 2; [[ "${1:-}" =~ ^[0-9]+$ ]] || return 2
+  _gh_pages "repos/$r/deployments/$1/statuses"; }
+gh_server_epoch(){ local d e
+  d=$(gh api -i rate_limit 2> /dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | head -1) || return 2
+  [ -n "$d" ] && e=$(date -u -d "$d" +%s 2> /dev/null) && [[ "$e" =~ ^[0-9]+$ ]] || return 2; echo "$e"; }
