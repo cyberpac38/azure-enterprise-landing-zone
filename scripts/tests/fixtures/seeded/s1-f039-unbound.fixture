@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Seeded fixture S1 (Stage B, B-4): the real B-0 defect (WP6 F-039 package v2, 2026-12-17). An edit renamed $nl and
+# left "$F039_PRl", a variable that is never assigned: under set -u the script stops at that line. ShellCheck reports
+# SC2154. Expected: ci-selftest.sh file FAIL naming SC2154.
+set -uo pipefail
+F039_PR=42
+echo "PR #$F039_PR opened"
+echo "PR #$F039_PRl merged"

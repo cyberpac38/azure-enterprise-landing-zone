@@ -6,3 +6,4 @@ lookup-lint	scanned,rules,exempt,result		scripts/lookup-lint.sh	scanned = 0 is F
 state-lint	scanned,rules,exempt,result		scripts/state-lint.sh	scanned = 0 is FAIL
 step-lint	scanned,rules,result		scripts/step-lint.sh	scanned = 0 is FAIL
 register	rows,accepted,closed,planned,exemptions,justifications,result		scripts/register-check.sh	rows = 0 is FAIL
+ci-selftest	mode,shellcheck,result		scripts/ci-selftest.sh	the pre-execution gate (Stage B): all = every self-test, lint and check plus sh-lint, email scan and L-ATT; file = one script (the ev_contract self-gate); ShellCheck not at the assurance.conf pin is OPEN, never PASS

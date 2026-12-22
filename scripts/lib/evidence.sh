@@ -32,6 +32,11 @@
 #   transcripts/<mode>-<run>.txt. EV_HOME replaces $HOME (tests, and the owner's V5 copy). Artifact text is masked for
 #   GUIDs, emails and phone numbers before it is written. Lines marked "# @Mn" are the targets of the mutation tests in
 #   scripts/tests/evidence.test.sh: a change that removes what they check makes that test fail.
+# Self-gate (Stage B, B-4a): the first precondition or contract call of a running script ($0, a .sh file outside
+#   scripts/tests/) runs "scripts/ci-selftest.sh file $0" (bash -n, the pinned ShellCheck, L-ATT, email scan) once per
+#   process. FAIL or OPEN (ShellCheck missing or not the pinned version) is a failed precondition and ev_contract refuses,
+#   so the script stops before it changes anything. A script that never calls the library is not gated: evidence-lint
+#   (CI) requires every new step script to call ev_contract.
 # Limits: the gate judges what the contract asks for; a weak contract is caught by review and evidence-lint E4, not here.
 EV_ROOT=${EV_ROOT:-.}
 EV_CONTRACT=""; EV_MODE=""; EV_HEAD=""; EV_SCRIPT=${EV_SCRIPT:-}; EV_DIR=""; EV_RUNDIR=""; EV_LEDGER=""
@@ -44,7 +49,23 @@ ev_conf(){ # KEY: its value in docs/validation/assurance.conf (parsed, never exe
   [ -f "$f" ] || return 1
   while IFS= read -r l || [ -n "$l" ]; do case "$l" in "$1="*) printf '%s' "${l#*=}"; return 0;; esac; done < "$f"
   return 1; }
-ev_mask(){ sed -uE 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<guid>/g; s/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<email>/g; s/\+[0-9][0-9 ().-]{8,18}[0-9]/<phone>/g'; }
+# the one email pattern: ev_mask masks it, scripts/ci-selftest.sh refuses it in tracked files (Stage B, B-4)
+EV_EMAIL_RE='[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'
+ev_mask(){ sed -uE "s/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<guid>/g; s/$EV_EMAIL_RE/<email>/g; s/\\+[0-9][0-9 ().-]{8,18}[0-9]/<phone>/g"; }
+_EV_GATE_RC=${_EV_GATE_RC:-}   # kept when the library is sourced again in the same process (the gate ran once)
+_ev_self_gate(){ # once per process: the running script ($0) must pass scripts/ci-selftest.sh file (B-4a). 0 PASS, 1 FAIL, 2 OPEN
+  local g out
+  [ -z "$_EV_GATE_RC" ] || return "$_EV_GATE_RC"
+  case "$0" in *.sh) ;; *) return 0;; esac
+  case "/$0" in */scripts/tests/*) return 0;; esac
+  g=$EV_ROOT/scripts/ci-selftest.sh
+  if [ ! -f "$g" ]; then out="OPEN  ci-selftest: $g missing"; _EV_GATE_RC=2
+  else out=$(bash "$g" file "$0" < /dev/null 2>&1); _EV_GATE_RC=$?; case "$_EV_GATE_RC" in 0|1) ;; *) _EV_GATE_RC=2;; esac; fi
+  printf '%s\n' "$out" | grep -E '^(PASS|FAIL|OPEN) |^EVIDENCE ci-selftest ' | sed 's/^/  self-gate: /'
+  return "$_EV_GATE_RC"; }
+_ev_gate_pre(){ local r; [ -n "$_EV_GATE_RC" ] && return 0; _ev_self_gate; r=$?
+  case "$r" in 0) printf '  ok    pre self-gate (%s)\n' "$0";; 1) _EV_PRE_FAILS=$((_EV_PRE_FAILS + 1)); printf '  FAIL  pre self-gate: %s FAILED scripts/ci-selftest.sh file\n' "$0";;
+    *) _EV_PRE_FAILS=$((_EV_PRE_FAILS + 1)); printf '  FAIL  pre self-gate: %s OPEN (ShellCheck missing or not the pinned version, or the gate unreadable)\n' "$0";; esac; }
 _ev_base(){ printf '%s/%s' "${EV_HOME:-$HOME}" "$(ev_conf LZ_EVIDENCE_DIR || echo lz-evidence)"; }
 _ev_clean(){ printf '%s' "$1" | tr '\t\n' '  ' | cut -c1-400; }
 
@@ -70,16 +91,18 @@ ev_transcript(){ # SCRIPT MODE: prints a new file path for this run's transcript
 # ---- preconditions: every one is reported by name with what was observed; ev_pre_end stops after all of them
 ev_pre(){ # NAME -- CMD...
   local name=${1:-} out rc; shift; [ "${1:-}" = -- ] && shift
+  _ev_gate_pre
   out=$( ( "$@" ) 2>&1 ); rc=$?
   if [ "$rc" = 0 ]; then printf '  ok    pre %s\n' "$name"; return 0; fi
   _EV_PRE_FAILS=$((_EV_PRE_FAILS + 1)); printf '  FAIL  pre %s: exit %s%s\n' "$name" "$rc" "${out:+; observed: $(_ev_clean "$out")}" # @M11
   return 1; }
 ev_pre_eq(){ # NAME OBSERVED EXPECTED
+  _ev_gate_pre
   if [ "${2-}" = "${3-}" ]; then printf '  ok    pre %s (%s)\n' "$1" "$2"; return 0; fi
   _EV_PRE_FAILS=$((_EV_PRE_FAILS + 1)); printf '  FAIL  pre %s: observed [%s], expected [%s]\n' "$1" "$(_ev_clean "${2-}")" "$(_ev_clean "${3-}")"; return 1; }
-ev_require_state(){ local k; for k in "$@"; do if [ -n "${!k:-}" ]; then printf '  ok    pre state %s present\n' "$k"
+ev_require_state(){ local k; _ev_gate_pre; for k in "$@"; do if [ -n "${!k:-}" ]; then printf '  ok    pre state %s present\n' "$k"
   else _EV_PRE_FAILS=$((_EV_PRE_FAILS + 1)); printf '  FAIL  pre state %s: missing\n' "$k"; fi; done; }
-ev_forbid_state(){ local k; for k in "$@"; do if [ -z "${!k:-}" ]; then printf '  ok    pre state %s absent\n' "$k"
+ev_forbid_state(){ local k; _ev_gate_pre; for k in "$@"; do if [ -z "${!k:-}" ]; then printf '  ok    pre state %s absent\n' "$k"
   else _EV_PRE_FAILS=$((_EV_PRE_FAILS + 1)); printf '  FAIL  pre state %s: already set (%s)\n' "$k" "$(_ev_clean "${!k}")"; fi; done; }
 ev_pre_end(){ [ "$_EV_PRE_FAILS" = 0 ] && return 0
   echo "STOP: $_EV_PRE_FAILS precondition(s) failed, each listed above by name; nothing was changed"; return 1; }
@@ -91,6 +114,7 @@ _ev_ledger(){ # ID OUTCOME ARTIFACT SHA DETAIL
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -u +%s)" "${EV_RUN:-?}" "${EV_HEAD:--}" "$EV_MODE" "$1" "$2" "$3" "$4" "$(_ev_clean "$5")" >> "$EV_LEDGER"; }
 ev_contract(){ # FILE MODE
   local f=${1:-} m=${2:-} bad
+  _ev_self_gate >&2 || { echo "ev_contract: self-gate $( [ "$_EV_GATE_RC" = 1 ] && echo FAILED || echo OPEN ) for $0 (scripts/ci-selftest.sh file); nothing recorded" >&2; return 1; } # @M12
   [ -f "$f" ] || { echo "ev_contract: contract $f missing" >&2; return 1; }
   [ "$(head -1 "$f")" = "$_EV_HDR" ] || { echo "ev_contract: $f header is not: id mode kind need spec criterion" >&2; return 1; }
   [[ "$m" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "ev_contract: bad mode '$m'" >&2; return 1; }

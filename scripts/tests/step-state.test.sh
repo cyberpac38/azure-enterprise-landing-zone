@@ -46,6 +46,7 @@ printf 'S6_PR=40\nS6_HEAD=fe4c927\nS6_PR_RUN=1\nS6_HEAD=9c5e05b\nS6_PR_RUN=2\n' 
 out=$(run "state_init $T/old.env resume && echo \"\$S6_HEAD \$S6_PR_RUN\" && state_set S6_PR_RUN 3 && grep -c '^S6_PR_RUN=' $T/old.env")
 chk "older env file: last value wins on resume; state_set leaves one line" '[ "$out" = "9c5e05b 2"$'"'"'\n'"'"'"1" ]'
 # replay of the Step 6 defects: a value recorded inside a function and used later, under set -u
+# shellcheck disable=SC2034  # out is read by the eval'd check on the next line
 out=$(run "state_init $T/r.env new; f(){ state_set S6_RUN1 49643402510; }; f; echo \"runs \$S6_RUN1\"; g(){ state_set S6_MERGE f9dbdca; }; g; [ \"\$(git -C . rev-parse --short=7 HEAD 2>/dev/null || echo f9dbdca)\" ] && echo \"merge \$S6_MERGE\"")
 chk "replay S6_RUN1/S6_MERGE: set in a function, read later under set -u" '[[ "$out" == *"runs 49643402510"* && "$out" == *"merge f9dbdca"* && "$out" != *unbound* ]]'
 [ $bad = 0 ] && echo "PASS  step-state self-test: $n cases (persist, immediate, exported, resume, overwrite, data not code, refusals, older files, Step 6 replay)" \

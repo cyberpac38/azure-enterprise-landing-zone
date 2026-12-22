@@ -25,7 +25,7 @@ f=0; o=0
 pass(){ echo "PASS  $1"; }; fail(){ echo "FAIL  $1"; f=$((f+1)); }; open(){ echo "OPEN  $1"; o=$((o+1)); }
 R=cyberpac38/azure-enterprise-landing-zone; RULESET=28234009; MGP=/providers/Microsoft.Management/managementGroups
 STATE_RG=rg-tfstate-prod-eus2-001; SA=stlztfstateprodeus2001; RUNS=docs/validation/wp4/runs.env; REG=evidence/findings-register.tsv
-S20=stacks/20-alz-core; S00=stacks/00-bootstrap
+S20=stacks/20-alz-core
 # Built-in role definition IDs (public, identical in every tenant)
 OWNER=8e3af657-a8ff-443c-a75c-2fe8c4bcb635; CONTRIB=b24988ac-6180-42a0-ab88-20f7382dd24c; UAA=18d7d88d-d35e-4fb5-a5c3-7773c20a72d9
 READER=acdd72a7-3385-48ef-bd42-f606fba81ae7; MGC=5d58bcaf-24a5-4b20-bdb6-eed9f69fbe4c; RPC=36243c78-bf99-498c-9df9-86d9f8d28608
@@ -163,7 +163,7 @@ mk(){ printf '{"$schema":"https://schema.management.azure.com/schemas/2018-05-01
 TAGS='{"owner":"probe","environment":"prod","workload":"platform","cost-center":"lab","managed-by":"terraform","repository":"cyberpac38/azure-enterprise-landing-zone"}'
 mk loc westeurope "$TAGS"; mk tags eastus2 '{}'; mk ctl eastus2 "$TAGS"
 pv(){ az deployment sub validate -n "platform-p7-$1" -l eastus2 -f "$T/$1.json" -o json 2>&1; }
-o1=$(pv loc); r1=$?; o2=$(pv tags); r2=$?; o3=$(pv ctl); r3=$?; rm -rf "$T"
+o1=$(pv loc); r1=$?; o2=$(pv tags); r2=$?; pv ctl > /dev/null; r3=$?; rm -rf "$T"
 c1=$([ $r1 != 0 ] && grep -q RequestDisallowedByPolicy <<<"$o1" && grep -q Enforce-Allowed-Locs <<<"$o1" && echo refused || echo "rc=$r1")
 c2=$([ $r2 != 0 ] && grep -q RequestDisallowedByPolicy <<<"$o2" && grep -q Enforce-Required-Tags <<<"$o2" && echo refused || echo "rc=$r2")
 c3=$([ $r3 = 0 ] && echo accepted || echo "rc=$r3")
@@ -214,7 +214,7 @@ nin=$(jq 'length' <<<"$inh" 2>/dev/null)
 [ $rc = 0 ] && [ "${nin:-0}" -gt 0 ] && [ "$top" = 0 ] \
   && pass "P10 no role assignment at / or on the Tenant Root group (any principal; $nin assignments read)" \
   || fail "P10 at / or Tenant Root: $top (read rc=$rc, assignments read=${nin:-0})"
-me=$(roles "$ME"); mo=$(awk -F'\t' -v p="$ME" -v o="$OWNER" '$2==p && $3==o && $1=="sub"' <<<"$RA" | wc -l)
+mo=$(awk -F'\t' -v p="$ME" -v o="$OWNER" '$2==p && $3==o && $1=="sub"' <<<"$RA" | wc -l)
 mm=$(awk -F'\t' -v p="$ME" '$2==p && $1 ~ /^mg-/ {print $1" "$3}' <<<"$RA" | paste -sd' ')
 [ "$mm" = "mg-alz $READER" ] && [ "$mo" = 1 ] \
   && pass "P10b owner: Reader only at mg-alz (no Owner on any mg- group); exactly 1 Owner on the subscription" \
@@ -252,7 +252,8 @@ p1=$(grep -c 'avm-ptn-alz.git?ref=7a958bfded6e3cce6c0b09ede8b9a2575d629353"' $S2
 p3=$(grep -cE 'ref *= *"2026\.04\.2"' $S20/versions.tf); p4=$(grep -c 'hashicorp/azurerm' $S20/versions.tf)
 [ "$p1 $p2 $p3 $p4" = "1 1 1 0" ] && pass "P14 pins: avm-ptn-alz commit of v0.23.0, Azure/alz = 0.22.1, library platform/alz@2026.04.2; no azurerm in 20-alz-core" \
   || fail "P14 pins: module=$p1 alz=$p2 library=$p3 azurerm=$p4 (want 1 1 1 0)"
-okg=$(printf '%s\n' $OWNER $CONTRIB $UAA $READER $MGC $RPC $RBACADM $(tail -n +2 lib/alz/policy-identity-allow-list.tsv | cut -f1) | tr 'A-F' 'a-f')
+mapfile -t alw < <(tail -n +2 lib/alz/policy-identity-allow-list.tsv | cut -f1)   # one GUID per element (Stage B: SC2046)
+okg=$(printf '%s\n' $OWNER $CONTRIB $UAA $READER $MGC $RPC $RBACADM "${alw[@]}" | tr 'A-F' 'a-f')
 g=$(grep -rhoE "$GUID" docs/validation/wp4/ docs/validation/wp5/ docs/validation/wp6/ evidence/ 2>/dev/null | tr 'A-F' 'a-f' | sort -u | grep -vxFf <(echo "$okg") | wc -l)
 [ "$g" = 0 ] && pass "P14 no GUIDs other than built-in role IDs in docs/validation/wp4/, wp5/, wp6/ and evidence/" || fail "P14 $g non-built-in GUIDs in docs/validation/wp4/, wp5/, wp6/ or evidence/"
 

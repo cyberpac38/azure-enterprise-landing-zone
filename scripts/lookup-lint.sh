@@ -7,9 +7,34 @@
 # LOOKUP_LINT_NO_EXEMPT=1 scans the exempt files too (the self-test uses it to show the lint finds the real Step 5 copies).
 # Limits: a text check. A copy written another way (different command spelling) passes it; the helpers' own unit test and
 # the validators' checks are the second line. Usage (repository root): bash scripts/lookup-lint.sh [root]. Exit 0/1.
+# L-ATT (Stage B, B-3; register F-051 S-16): bash scripts/lookup-lint.sh --att FILE... refuses a gh_jobs call without
+# ATTEMPT (fewer than 2 arguments) and a gh_job_id call without ATTEMPT (fewer than 3) on a code line. An argument is a
+# quoted string or a word without shell operators (a word followed by < or > is a redirection, not an argument; an
+# empty literal "" as the attempt is no attempt); a call whose arguments cannot be read that way is refused too (fail
+# closed). Scope: the files given. scripts/ci-selftest.sh gives every step script added or modified against the PR base
+# (CI) and, through the ev_contract self-gate, the running step script itself. It does not scan the tree: the Stage A
+# record scripts/steps/wp6-assure-a.sh (accepted, not rewritten) predates the rule, and an edit of it is a modification
+# that the CI scope then checks. Exit 0 PASS, 1 FAIL, 2 a file unreadable (OPEN).
 set -uo pipefail
-ROOT=${1:-.}
 . "$(dirname "$0")/lib/evidence.sh" || { echo "FAIL  lookup-lint: scripts/lib/evidence.sh missing"; exit 1; }
+att_calls(){ # FILE: "line:function:arguments-read" for every attempt-less (or unreadable) gh_jobs / gh_job_id call
+  local n=0 l rest fn k want nx lastempty=""
+  while IFS= read -r l || [ -n "$l" ]; do n=$((n + 1)); [[ "$l" =~ ^[[:space:]]*# ]] && continue; rest=$l
+    while [[ "$rest" =~ (^|[^A-Za-z0-9_])(gh_job_id|gh_jobs)([[:space:]].*|$) ]]; do
+      fn=${BASH_REMATCH[2]}; rest=${BASH_REMATCH[3]}; k=0; want=2; [ "$fn" = gh_job_id ] && want=3
+      while [ "$k" -lt "$want" ] && [[ "$rest" =~ ^[[:space:]]+(\"[^\"]*\"|\'[^\']*\'|[^[:space:]\"\';|\&\<\>\(\)]+)(.*)$ ]]; do
+        nx=${BASH_REMATCH[2]}; case "$nx" in '<'*|'>'*) break;; esac   # "2> file": a redirection, not an argument
+        k=$((k + 1)); rest=$nx; lastempty=""; [ "$k" = "$want" ] && [[ "${BASH_REMATCH[1]}" =~ ^(\"\"|\'\')$ ]] && lastempty=1; done
+      [ "$k" -ge "$want" ] && [ -z "${lastempty:-}" ] || echo "$n:$fn:$k"; lastempty=""; done
+  done < "$1"; }
+if [ "${1:-}" = --att ]; then shift; nf=0; bad=""; unread=""
+  for f in "$@"; do [ -r "$f" ] || { unread="$unread $f"; continue; }; nf=$((nf + 1))
+    res=$(att_calls "$f") || { unread="$unread $f(scan error)"; continue; }   # a scan that fails never passes
+    while IFS=: read -r ln fn k; do [ -n "$ln" ] || continue; bad="$bad $f:$ln:[L-ATT $fn without an attempt ($k arguments read); pass the attempt]"; done <<<"$res"; done
+  [ -z "$unread" ] || { echo "OPEN  lookup-lint L-ATT: unreadable:$unread"; exit 2; }
+  [ -z "$bad" ] && { echo "PASS  lookup-lint L-ATT: $nf file(s), every gh_jobs / gh_job_id call names its attempt"; exit 0; }
+  echo "FAIL  lookup-lint L-ATT:$bad"; exit 1; fi
+ROOT=${1:-.}
 # rule = "text|helper"; the self-test plants every rule from this list, so a new rule is exercised automatically (F-045 L2)
 RULES=(
   'management-group subscription show|lz_sub_parent'

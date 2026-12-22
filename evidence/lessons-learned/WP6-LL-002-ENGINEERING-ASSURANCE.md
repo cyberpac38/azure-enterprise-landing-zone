@@ -69,6 +69,37 @@ The owner asked for this class of problem to be addressed for good, not for one 
 | S-16 | P11 compared fixtures from runs that were later re-run (49360257497, 49645213751) with the LATEST attempt's log; their failure lines exist only in attempt 1, so the live `pr` run (PR #43, run 50354343508) gave STAGEA_PR_FAILED. Found by the control itself in its first live run (fail-closed, not vacuous); owner check 2026-12-18: 1 match in attempt 1, 0 in attempt 2, for each | DC3 | Evidence identity = run + attempt + job + commit: `gh_job_bound` returns a job only when the API reports exactly that attempt and commit (missing, ambiguous or different = exit 2, OPEN); every fixture row and fixture header pins run, attempt and commit as read from GitHub by the owner; gh-lookups cases + in-test mutants GL1 (attempt ignored), GL2 (attempt check removed), GL3 (commit check removed) killed; offline P11 run reproduces the live failure when the attempt is dropped |
 | S-17 | P11 counted a bound job whose log was empty or unreadable as "pasted-source", i.e. as checked: with one empty log it reported "6 of 6 checked" after comparing 5. Found by the S-16 negative controls before delivery (no live effect: all 6 logs were served) | DC4 | An unreadable or empty log of a bound job is OPEN; the automatic pasted-source path is removed (every fixture is compared line by line); offline negative control |
 
+## Defects found in the Stage A independent verification and after it (2026-12-19 to 2026-12-20, corrected in Stage B)
+
+| # | Defect | Class | Correction |
+|---|---|---|---|
+| S-18 | The verify script's V5 replayed the Stage A merge gate with its 8 contract rows deleted one at a time, but never loaded `SA_MERGE`, `SA_PARENT` and `SA_N_EVID`. M2, M4 and M5 stayed unresolved, so the positive control was OPEN and V5 failed on its first live run (run `20261219T161647Z-794990`, kept). V5 passed only through an owner-approved recovery with values derived from main (run `20261219T164823Z-795944`) | DC2, DC11 | `sa_merge_facts` derives the three values from git itself: the newest commit touching `scripts/lib/evidence.sh`, its parent, and the `.sh` count in the merge commit's own tree minus its evidence-lint rows. An `SA_MERGE` in the environment is ignored; unreadable history is OPEN. V5 refuses unless the merge rows are exactly `M1 M2 M3 M4 M5 M6 M7 NC4` and reports success only when all 8 deletions gave OPEN. Tests on synthetic repositories in `evidence.test.sh`; replayed by the Stage B verify (BV3) |
+| S-19 | V3C (no other run active before the dispatch) recorded only a bare count. The first V3-pre run failed on a filtered count of 1 while no run was active; with no run id in the record, the cause could not be shown. The run was kept | DC1, DC4 | `gh_active_runs` lists every counted run (id, status, created, event, head) into the artifact, deduplicates a run that GitHub returns under two statuses, and is OPEN when a status has more than 100 runs or a read fails. Tests in `gh-lookups.test.sh` with mutant GL5 (dedupe removed) killed |
+| S-20 | The V5 path had never been run end to end before delivery; its unit pieces passed alone (same class as S-13, S-14) | DC2 | The Stage B package is rehearsed through every mode with a fake origin and stub `gh`/`az`, including a synthetic Stage A ledger for the V5 replay (L8 applied to verification scripts too) |
+| S-21 | Two delivered-command defects: a pasted command used a here-document, whose terminator breaks under copy, indent or CRLF; and an owner-written supplementary `grep` expected one space where the real output `PASS  exemption-diff` has two, giving a false STOP | DC3, DC10 | Delivered-command practice (L9). No new control file: commands longer than a short chain go into committed step scripts, which the self-gate, ShellCheck and step-lint already check |
+
+## Defects found while building Stage B itself (2026-12-20, corrected before delivery)
+
+| # | Defect | Class | Correction |
+|---|---|---|---|
+| S-22 | The first L-ATT tokenizer used a nested `[[ =~ ]]` that overwrote `BASH_REMATCH`; on a redirection the scan died on an unbound variable and the caller reported PASS (fail-open) | DC1, DC10 | The match is copied before the nested test; the scan result is captured with `\|\| unread`, so a failed scan is OPEN; redirection and empty-attempt cases plus mutant LATT1 in `lookup-lint.test.sh` |
+| S-23 | An email literal in a new test file (`evidence.test.sh`), the third occurrence after two fixture cases | DC7 | Caught by the new email scan before commit; the test uses `user.email=test`. The scan now runs in CI on every tracked file (`ci-selftest.sh scan`) and in the self-gate |
+| S-24 | Moving the CI self-test commands from the workflow into `scripts/ci-selftest.sh` left two register prevention references (F-019, F-035) pointing at workflow text that no longer exists | DC16 | Found by register-check itself (it runs in `ci-selftest.sh all`) before delivery; both references now name `scripts/ci-selftest.sh` and the workflow's single call |
+
+## Defects found in the owner's review of the Stage B package (2026-12-20, corrected before any execution)
+
+| # | Defect | Class | Correction |
+|---|---|---|---|
+| S-25 | Merge mode approved the 4 production deployments itself through the API with the owner's credentials, crossing the human approval boundary of the production environment; it also rejected and cancelled on a stop. Rejected by the owner (decision 4) | DC12 (a control weakened: the human approval of production deployments) | The owner approves each deployment in GitHub; the script verifies, presents, pauses and verifies the job afterwards, and never approves, rejects or cancels. Contract row P19 refuses any such write in the runner; the rehearsal counts zero review writes |
+| S-26 | The delivered extract command ended with `; echo "exit $?"`, so the pasted line itself ended with exit 0 after a failed precondition; it did not check the runner's own checksum or the exact inventory | DC2 (success shown after a failed step) | Rebuilt: package, manifest, runner and inventory checks chained, one success token, nonzero exit on any failure; tested on the success path and on each failure path |
+| S-27 | L-ATT took its scope from the CI base (`BASE_SHA`). On a `workflow_dispatch` run the base is the run's own commit, so the scope was empty and L-ATT passed vacuously (the F-051 class) | DC1, DC10 | Fixed, verified baseline `LZ_LATT_BASE` (92497db) in `assurance.conf`; scope = step scripts whose content differs from their blob there; missing, short, absent or non-ancestor baseline is OPEN; mutants LATT2, LATT3 |
+
+## Defect found in the owner's first PR-mode run of r2 (2026-12-21, stopped before push; corrected in r3)
+
+| # | Defect | Class | Correction |
+|---|---|---|---|
+| S-28 | The ci-selftest self-test helper ran `env ${3:+PATH=$3}` unquoted. On the owner's WSL machine PATH holds Windows directories with spaces (`/mnt/c/Program Files/...`), so the override split and `env` exited 127: cases tool 0.10 and scan 0.10 failed, P1 and P3 failed, and PR mode stopped before any push. The r1/r2 rehearsals ran only in a sandbox whose PATH had no spaces, so the defect was never exercised; on the owner's machine mutant CS1 was also counted "killed" on that exit 127 (the S-1 class) | DC10 (shell robustness), DC1 (a mutant killed by a helper failure), DC9 (rehearsal environment differed from the owner's) | The expansion is quoted (`env ${3:+"PATH=$3"}`). Every self-test case runs with WSL-style spaced directories on PATH, here and in CI, with a case that fails if the PATH holds no space and a case that a spaced override reaches the gate. Mutants CS1, CS2, LATT2 and LATT3 count as killed only on a gate verdict (exit 0-2 with its EVIDENCE record); anything else is INCONCLUSIVE and fails the self-test. The rehearsal harness runs every mode with a spaced PATH. Verified: the old line fails tool 0.10, scan 0.10 and the override case, and CS1 is reported INCONCLUSIVE |
+
 ## Lessons
 
 - **L1.** A step is done only when every criterion in its reviewed evidence contract has been verified from retrieved evidence. A successful job is not evidence that a control proved anything; a comparison that compared nothing is not a PASS.
@@ -79,3 +110,18 @@ The owner asked for this class of problem to be addressed for good, not for one 
 - **L6.** Exempting a file from a control is a governed decision with a finding, a justification row and a review date. The list is closed; a count is never raised to make a test pass (F-050, F-052).
 - **L7.** None of this depends on a prompt, a memory or a reviewer remembering: it lives in the library, the lints, the contracts and CI.
 - **L8.** A delivery script is tested end to end before delivery, in the environment it creates for its own children: a unit suite that passes alone can fail inside the script that runs it (S-13, S-14).
+- **L9.** A command handed to the owner is saved to a file first, checked with `bash -n` and ShellCheck, and rehearsed with its exact text, including as a paste (`bash -i < file`). It is labelled tested or inspected only. No here-documents; preconditions are chained with `&&`; the exit is reported with `PIPESTATUS` (S-21).
+- **L10.** A matcher does not depend on spacing that carries no meaning, and missing or unreadable input is never a match. Structured evidence or a tested pattern (`grep -E ' +'`) is used, checked positive and negative against real output (S-21, DC3).
+
+### Preserved evidence (Stage A obligation O5)
+
+The failed and recovered runs stay in the owner's ledger and are not deleted or rewritten:
+
+| Run | What it shows |
+|---|---|
+| `20261219T161647Z-794990` | V5 first run, FAILED (S-18) |
+| `20261219T164823Z-795944` | V5 owner-approved recovery, DONE |
+| first V3-pre run of 2026-12-19 | V3C filtered count 1 with no active run (S-19); its run id is listed from the Stage A verify ledger by `wp6-assure-b-verify.sh` |
+| `20261220T004647Z-801369` | Stage A verify report, STAGEA_VERIFY_DONE |
+
+Their artifact checksums are recorded as evidence by the Stage B `pr` contract (row O5), from the owner's ledger.

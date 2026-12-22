@@ -6,6 +6,7 @@
 # lz_probe_write <dir>: writes <dir>/<probe>.json for every probe in LZ_PROBES plus <dir>/ctl.json (positive control).
 # LZ_PROBES lines: "<probe>|<assignment that must refuse it>|<label>".
 LZ_PROBE_RG=rg-platform-probe-lz
+# shellcheck disable=SC2034  # LZ_PROBES is read by the sourcing script (platform-validate.sh P7c)
 LZ_PROBES='loc|Enforce-Allowed-Locs|resource group in westeurope
 tags|Enforce-Required-Tags|resource group without the 6 tags
 http|Deny-Storage-http|storage account with HTTPS-only off

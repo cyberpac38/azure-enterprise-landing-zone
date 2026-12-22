@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Seeded fixture C0 (Stage B, B-4): the positive control. A small step-script shape that bash -n, ShellCheck 0.11.0
+# -S warning, L-ATT and the email scan all accept. scripts/tests/ci-selftest.test.sh copies it into a throwaway tree.
+set -uo pipefail
+run=${1:-}; att=${2:-}
+[ -n "$run" ] && [ -n "$att" ] || { echo "usage: c0 RUN ATTEMPT"; exit 2; }
+j=$(gh_job_id "$run" selftest "$att") || exit 2
+out=$(mktemp) && gh_jobs "$run" "$att" > "$out" || exit 2
+echo "job $j of run $run attempt $att"

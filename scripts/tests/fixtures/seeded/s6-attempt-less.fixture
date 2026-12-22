@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Seeded fixture S6 (Stage B, B-3): a job read without its run attempt (the Stage A S-16 class: a re-run run's latest
+# attempt is not the attempt the evidence came from). Expected: ci-selftest.sh file FAIL naming L-ATT.
+set -uo pipefail
+run=${1:-}
+j=$(gh_job_id "$run" selftest) || exit 2
+echo "job $j"

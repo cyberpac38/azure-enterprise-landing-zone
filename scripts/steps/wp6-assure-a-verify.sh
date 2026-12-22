@@ -17,6 +17,8 @@
 #           WP6_SV_SEED (any word you choose; default: the time), each refused with its rule id; a compliant one passes.
 #   v5      the real Stage A merge ledger, copied: the unmodified copy gives SA_V5_DONE; deleting the ledger entries of
 #           any one row gives SA_V5_OPEN, for every row. (The copy's age limit is lifted: V5 tests removal, not age.)
+#           Stage B (B-1): the merge commit, its parent and the evidence-lint scope are derived from git by
+#           sa_merge_facts (never read from the environment); the rows must be exactly M1-M7 and NC4, each listed.
 #   v6      optional: WP6_SV_V6_FILE=<your defective step script or contract>; it must be refused.
 #   report  every V row re-evaluated for this main head: STAGEA_VERIFY_DONE only if V1-V5 all PASS.
 # Files: none in the repository. Local: state $HOME/wp6-assure-a-verify.env; evidence $HOME/lz-evidence/wp6-assure-a-verify/.
@@ -57,14 +59,16 @@ PIN_APPLY='    if: >-
     environment: production'
 
 jobblock(){ awk -v j="  $1:" '$0 == j {p = 1; next} p && /^  [a-z][a-z-]*:$/ {exit} p' "$WF"; }
-old_region(){ local j; j=$(gh_job_id "$OLD_RUN" selftest) || { echo "run $OLD_RUN: selftest job unreadable"; return 2; }
+att_of(){ # RUN: the run's current attempt, read once and printed (Stage B, B-3: every later read of the run names it)
+  local a; a=$(gh_run_attempt "$1") || return 2; echo "attempt=$a (run $1)" >&2; echo "$a"; }
+old_region(){ local j; j=$(gh_job_bound "$OLD_RUN" selftest 1 "$E33") || { echo "run $OLD_RUN attempt 1: selftest job not bound"; return 2; }
   gh_log "$j" "$(W old.log)" || return 2
   gh_log_region "$(W old.log)" 'bash scripts/exemption-diff.sh' > "$(W old.region)" || return 2
   grep -q '^PASS  exemption-diff: 31 exemptions added since f9dbdca' "$(W old.region)" || { echo "the old PASS line was not found: log not read as expected"; return 2; }
   echo "run $OLD_RUN read: its exemption-diff step printed PASS (shown below) and no EVIDENCE record"; grep '^PASS  exemption-diff' "$(W old.region)"; }
 v1(){ old_region || return 3
   ev_judge SA_V1 evidence "control=exemption-diff;event=push;base=$F9;head=$E33;added=31;result=PASS" "$(W old.region)" "$SV_MAIN"; }
-v2_region(){ local j; j=$(gh_job_id "$SV_RUN" selftest) || return 2; gh_log "$j" "$(W v2.log)" || return 2
+v2_region(){ local j a; a=$(att_of "$SV_RUN") || return 2; j=$(gh_job_bound "$SV_RUN" selftest "$a" "$SV_MERGE") || return 2; gh_log "$j" "$(W v2.log)" || return 2
   gh_log_region "$(W v2.log)" 'bash scripts/exemption-diff.sh' > "$(W v2.region)"; }
 v2_judge(){ ev_judge "$1" evidence "control=exemption-diff;event=push;base=$2;head=$SV_MERGE;added=21;result=PASS" "$(W v2.region)" "$SV_MAIN"; }
 v3a(){ local p a; p=$(jobblock plan | awk '/^    if: >-$/ {f = 1} f {print} f && /full_name == github.repository$/ {exit}')
@@ -81,15 +85,17 @@ v3b(){ local p a ps as
   [ "$ps" = ":pull_request" ] || { echo "plan credentials are not exactly one :pull_request"; return 1; }
   [ "$as" = ":environment:production" ] || { echo "apply credentials are not exactly one :environment:production"; return 1; }
   echo "V3-pre b: plan :pull_request x1, apply :environment:production x1"; }
-v3c(){ local n d; n=$(gh_active_runs) || { echo "active runs unreadable"; return 2; }
+v3c(){ local n d; echo "blocking runs (id status created_at event head), one line each:"
+  n=$(gh_active_runs) || { echo "active runs unreadable"; return 2; }
   d=$(gh api "repos/$R/environments/production" --jq '.name' 2> /dev/null) || { echo "environment unreadable"; return 2; }
   echo "terraform-ci runs queued, running, waiting or pending: $n (environment $d)"
   [ "$n" = 0 ] || return 1
   echo "V3-pre c: 0 pending deployments, 0 queued or running terraform-ci runs"; }
 v3watch(){ # RUN T0: cancel at once on any stop condition
-  local run=$1 t0=$2 t=0 js bad p dep s
+  local run=$1 t0=$2 t=0 js bad p dep s a
+  a=$(att_of "$run") || a=1   # a run dispatched a moment ago is attempt 1
   while :; do
-    js=$(gh_jobs "$run") || js='{"jobs":[]}'
+    js=$(gh_jobs "$run" "$a") || js='{"jobs":[]}'
     bad=$(jq -r '.jobs[] | select((.name | test("^(plan|apply) \\(")) and (.status != "queued" or (.conclusion // "") != "") and (.conclusion // "") != "skipped") | "\(.name)=\(.status)/\(.conclusion)"' <<<"$js" | paste -sd' ')
     p=$(gh_pending "$run") || p=unreadable; dep=$(gh_deployments_since production "$t0") || dep=unreadable
     if [ -n "$bad" ] || [ "$p" != 0 ] || [ "$dep" != 0 ]; then
@@ -100,7 +106,7 @@ v3watch(){ # RUN T0: cancel at once on any stop condition
     [ "$t" -ge 3600 ] && { echo "not completed after 3600 s"; return 2; }
     sleep 15; t=$((t + 15)); done; }
 v4(){ # generated scripts, one per rule, in a copy of the tree
-  local d seed g rc out e ok=0
+  local d seed g rc out ok=0
   seed=${WP6_SV_SEED:-$(date -u +%H%M%S)}; seed=$(tr -cd 'a-z0-9' <<<"${seed,,}" | cut -c1-12); [ -n "$seed" ] || seed=x
   g="Z${seed^^}"; g=${g//[^A-Z0-9]/}
   d=$(mktemp -d); git ls-files -z | tar --null -cf - -T - | tar -xf - -C "$d"
@@ -127,13 +133,31 @@ esac'
   gen 's/ev_pre tree -- test -n "$X"; ev_pre_end || exit 1/[ -n "$X" ] \&\& [ -n "$Y" ] || stop "pre"/'; try "one stop for two conditions" E6
   gen "s|gh_log \"\$JOB\" \"\$EV_RUNDIR/l\"|date \| tee \"\$HOME/$seed.txt\"|"; try "output to a fixed home file" E7
   rm -rf "$d"; [ "$ok" = 7 ]; }
+sa_merge_facts(){ # Stage B, B-1: SA_MERGE, SA_PARENT and SA_N_EVID derived here (the owner-approved recovery commands), never
+  # taken from the environment. SA_N_EVID is counted in the Stage A merge commit's own tree, so later step scripts do
+  # not change it. Any value missing or malformed: exit 2 (OPEN), never a guess.
+  local m p n ex
+  m=$(git log --diff-filter=A --format=%H -1 -- scripts/lib/evidence.sh 2> /dev/null) || m=""
+  [[ "$m" =~ ^[0-9a-f]{40}$ ]] || { echo "merge facts: the commit that added scripts/lib/evidence.sh is unreadable (OPEN)"; return 2; }
+  p=$(git rev-parse -q --verify "$m^" 2> /dev/null) || p=""
+  [[ "$p" =~ ^[0-9a-f]{40}$ ]] || { echo "merge facts: the parent of $m is unreadable (OPEN)"; return 2; }
+  ex=$(git show "$m:docs/validation/lint-exemptions.tsv" 2> /dev/null | awk -F'\t' 'NR > 1 && $1 == "evidence-lint" {print $2}') || ex=""
+  [ -n "$ex" ] || { echo "merge facts: the evidence-lint exemptions at $m are unreadable (OPEN)"; return 2; }
+  n=$(git ls-tree --name-only "$m" scripts/steps/ 2> /dev/null | grep -E '\.sh$' | grep -vxFf <(printf '%s\n' "$ex") | grep -c .)
+  [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "merge facts: no non-exempt step script at $m (OPEN)"; return 2; }
+  SA_MERGE=$m; SA_PARENT=$p; SA_N_EVID=$n
+  echo "merge facts (derived from git, not the environment): SA_MERGE=$m SA_PARENT=$p SA_N_EVID=$n"; }
+V5_ROWS="M1 M2 M3 M4 M5 M6 M7 NC4"   # the merge rows of docs/validation/contracts/wp6-assure-a.tsv (owner AC6, 2026-12-20)
 v5(){ # copy of the real Stage A merge evidence; delete one row's ledger entries at a time
-  local src h ids id d o rc all=0 n=0
+  local src h ids id d o all=0 n=0 SA_MERGE="" SA_PARENT="" SA_N_EVID=""
   src=$(_ev_base)/wp6-assure-a; [ -f "$src/ledger.tsv" ] || { echo "Stage A ledger not found ($src)"; return 2; }
   h=$(awk -F'\t' '$5 == "-done" && $4 == "merge" && $6 == "PASS" {h = $3} END {print h}' "$src/ledger.tsv")
   [[ "$h" =~ ^[0-9a-f]{40}$ ]] || { echo "no completed (all rows PASS) Stage A merge gate in the Stage A ledger"; return 2; }
-  ids=$(awk -F'\t' 'NR > 1 && $2 ~ /(^|,)merge(,|$)/ {print $1}' docs/validation/contracts/wp6-assure-a.tsv)
-  run1(){ ( export EV_HOME=$1 EV_SCRIPT=wp6-assure-a; unset EV_RUN; EV_ROOT=$1/root
+  sa_merge_facts || return 2
+  ids=$(awk -F'\t' 'NR > 1 && $2 ~ /(^|,)merge(,|$)/ {print $1}' docs/validation/contracts/wp6-assure-a.tsv | paste -sd' ')
+  [ "$ids" = "$V5_ROWS" ] || { echo "the contract's merge rows are [$ids], not the 8 approved [$V5_ROWS]: V5 not run"; return 1; }
+  # shellcheck disable=SC2034  # EV_ROOT is read by the sourced library (ev_conf) inside the subshell
+  run1(){ ( export EV_HOME=$1 EV_SCRIPT=wp6-assure-a SA_MERGE SA_PARENT SA_N_EVID; unset EV_RUN; EV_ROOT=$1/root
       ev_contract docs/validation/contracts/wp6-assure-a.tsv merge > /dev/null || exit 4; ev_bind "$h" || exit 4; ev_done SA_V5 ) | tail -1; }
   mk(){ d=$(mktemp -d); mkdir -p "$d/$(ev_conf LZ_EVIDENCE_DIR)" "$d/root/docs/validation"
     cp -r "$src" "$d/$(ev_conf LZ_EVIDENCE_DIR)/"; chmod -R u+w "$d"
@@ -146,7 +170,7 @@ v5(){ # copy of the real Stage A merge evidence; delete one row's ledger entries
     awk -F'\t' -v i="$id" -v h="$h" -v OFS='\t' '!($5 == i && $3 == h)' "$src/ledger.tsv" > "$d/$(ev_conf LZ_EVIDENCE_DIR)/wp6-assure-a/ledger.tsv"
     o=$(run1 "$d"); chmod -R u+w "$d"; rm -rf "$d"
     echo "  deleted $id: $o"; [ "$o" = SA_V5_OPEN ] || all=1; done
-  [ "$n" -gt 0 ] && [ $all = 0 ] && echo "V5 every deletion gave SA_V5_OPEN ($n rows)"; }
+  [ "$n" = 8 ] && [ $all = 0 ] && echo "V5 every deletion gave SA_V5_OPEN ($n rows: $ids)"; }
 v6(){ local f=${WP6_SV_V6_FILE:-} d out rc
   [ -n "$f" ] && [ -r "$f" ] || { echo "set WP6_SV_V6_FILE to your defective step script (.sh) or contract (.tsv)"; return 2; }
   d=$(mktemp -d); git ls-files -z | tar --null -cf - -T - | tar -xf - -C "$d"
@@ -169,6 +193,8 @@ start(){ # MODE: preconditions, state, contract, bind to main HEAD
   ev_contract docs/validation/contracts/wp6-assure-a-verify.tsv "$1" || stop "contract"; mkdir -p "$EV_RUNDIR/in"
   ev_bind "$SV_MAIN" || stop "bind"; }
 
+# Stage B (B-1, BV3): scripts/steps/wp6-assure-b-verify.sh sources this file for sa_merge_facts and v5 only
+[ -z "${WP6_SV_FUNCS_ONLY:-}" ] || { return 0 2> /dev/null || { echo "STOP: WP6_SV_FUNCS_ONLY is only for sourcing this file"; exit 2; }; }
 case "$MODE" in
 v1)
   start v1
@@ -202,8 +228,9 @@ v3)
   ev_verify V3R "$(W runs.json)"
   run=$(gh_run_pick "$runs" workflow_dispatch 2> /dev/null); st SV_DISPATCH_RUN "${run:-none}"
   ev_verify V3W -- v3watch "$run" "$T0"
-  gh_jobs "$run" > "$(W jobs.json)" || echo '{}' > "$(W jobs.json)"; ev_verify V3J "$(W jobs.json)"
-  if j=$(gh_job_id "$run" selftest) && gh_log "$j" "$(W v3.log)"; then gh_log_region "$(W v3.log)" 'bash scripts/exemption-diff.sh' > "$(W v3.region)" || echo "::ev-unreadable" > "$(W v3.region)"
+  ra=$(att_of "$run") || ra=""
+  gh_jobs "$run" "${ra:-0}" > "$(W jobs.json)" || echo '{}' > "$(W jobs.json)"; ev_verify V3J "$(W jobs.json)"
+  if j=$(gh_job_id "$run" selftest "${ra:-0}") && gh_log "$j" "$(W v3.log)"; then gh_log_region "$(W v3.log)" 'bash scripts/exemption-diff.sh' > "$(W v3.region)" || echo "::ev-unreadable" > "$(W v3.region)"
   else echo "::ev-unreadable" > "$(W v3.region)"; fi
   ev_verify V3X "$(W v3.region)"
   ev_verify V3N -- ev_judge SA_V3N evidence "control=exemption-diff;base=$SV_MAIN;head=$SV_MAIN;result=PASS" "$(W v3.region)" "$SV_MAIN"

@@ -1,0 +1,22 @@
+path	sha256_at_92497db	tool	version	rule_ids	category	rationale
+scripts/steps/wp6-f039.sh	a156aa43c190b7ef38e727b9f46ba218d8340ac8afcfbc358a6bcbf7729a521c	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/evidence-lint.sh	2b2ef62d24364370946e41acb5d65495fa22e5f879499d617491c91cefa9090b	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/exemption-diff.sh	a24b3466abd12b3e6b0a8a821f662c9543da619dab0f831cd2ea082a8b280ec0	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/lib/evidence.sh	138824e700730e42d7c4a320da33b9319609985611c824261deebb25f4a0a8ee	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/lib/gh-lookups.sh	b94c25aa416fdbb2c2f667bab845f016157ac292dda47a399a35f14dffd6332d	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/lookup-lint.sh	650845491af5aff68e601578087576ac2d1b21361156ebff2a93f7882b0959e7	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/plan-compare.sh	4e8c3d951f68eda0fc94d8d84117fa259fa02bcdcbd583a3199a581950b9dd0d	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/register-check.sh	efd4cfa0ff589075efcf9fec049502b2e82d52aec5e3756a81cc253db8e40b68	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/state-lint.sh	0ba867dd35225ffca59f9f02fe57841a4f517445b6e38ae0049eb3bc9fbb12d6	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/step-lint.sh	3da2db0e40c8522a6add29a7d89bae43d6cefa647e8557ab4053381991eeda25	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/steps/wp6-assure-a-verify.sh	998aba8ec4427640d270958617990f0bbbd0368c74530a005309e3361ef7ff29	bash -n + shellcheck -S warning	0.11.0	SC2034@103,SC2034@136	Cat 3	SC2034@103: local e unused in v4 (dead variable, no behaviour; removed in Stage B). SC2034@136: EV_ROOT is read by the sourced evidence library inside the subshell (false positive; directive added in Stage B). Neither changes what the script verifies
+scripts/steps/wp6-assure-a.sh	2fe90a866aa808f705c9c89f8c17b198b64f27297e5ff5f0ab2ed42c4ba722c3	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/evidence-lint.test.sh	b395caef694b3ef0d33ca49db24248682e839696f446e6cd621751bac075ec89	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/evidence.test.sh	6c7a31e593e49be75f409049aeb1c60725b5b04ae10f5da54042d29c9d7dee2a	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/exemption-diff.test.sh	e98eae341084462ad6bffeddeb0b8b5d5bdcdda75091d0d2463bd1c38fa9292a	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/gh-lookups.test.sh	4ec2f0d1b3b53aceca568c9253ef8aa32f1092febbf302f0c589a5e97ec006bf	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/lookup-lint.test.sh	cf0bfee9b9d8874b7b1485868de64cea667fb549c908cdfdff55b2127c6a1ba4	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/plan-tools.test.sh	4813b8f5ec4eaf88894e7a568b003c26b4c3a8abe6a1ee0351820b25dd88ed96	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/register-check.test.sh	eb1adccd987915c0d218666c5034f4f35694843581d3af6624129b9cd317f859	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/state-lint.test.sh	1c4132f35ef00aa15a3a52e967b041a95cabe02008517a5e962ba06b90a7ce10	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
+scripts/tests/step-lint.test.sh	58289f96d3fcad3e5ffa39cb13c978709e90c8998d41fa2d09a9c346f686a6c4	bash -n + shellcheck -S warning	0.11.0	none	none	bash -n clean; no ShellCheck finding at warning severity
