@@ -389,3 +389,43 @@ stop. Order: `pr` (its first rows, RP0-RP4, read the real run 51073092619 again 
 anything is pushed) -> owner review -> `merge` (the independent AC11 demonstration on the r4 push run) -> Stage B verify
 `bv1`-`bv5`, `report` -> owner acceptance. Contract
 `docs/validation/contracts/wp6-assure-b-r4.tsv`; tests `scripts/tests/deploy-approval.test.sh` (in `ci-selftest.sh all`).
+
+### r4 merge result (2026-12-22) and the AC11 demonstration (F-055, F-056, F-057; owner approval 2026-12-23 15:58Z)
+
+PR #45 was merged as `e45a3be`. Push run 51146457494: requests 1 and 2 were verified live (C1 confirmed, one approval
+after presentation, compare success, apply skipped), so the corrected `queued` decision worked on real data. Request 3 was
+approved before the runner presented it (SECURITY STOP) and request 4 after the stop (UNAUTHORIZED-AFTER-STOP). The owner
+stated that they clicked both before their OWNER ACTION line because the guidance did not say which line authorizes a click
+(F-056, usability and guidance contributing cause). **M3 FAILED** and is kept; no Azure change. M6 of that run was OPEN
+(P27 billing read throttled, F-053 class) and stays OPEN until the owner accepts a disposition; no later PASS replaces it.
+
+The AC11 demonstration repeats AC11 unchanged on a new merge: `scripts/steps/wp6-assure-b-ac11.sh` (the r4 runner rebound
+to base `e45a3be`, replay rows dropped, merge logic unchanged), contract `docs/validation/contracts/wp6-assure-b-ac11.tsv`
+(its M3 and M4 rows are character-identical to r4: P14), and the owner run sheet
+`docs/validation/wp6/owner-approval-runsheet.md` (one click per OWNER ACTION line, STOP rule). The owner's offline drill
+(DRILL_PASS, 2026-12-23) rehearsed that sheet; it is training evidence only.
+
+**Declared AC11 test stimulus.** The PR adds one comment line to `scripts/ci-selftest.sh`. It is artificial: no function,
+not an improvement, not a control. It is there only because a `scripts/ci-*` path makes all 5 stacks plan, so the merge push
+run raises the 4 compare-only production requests AC11 needs; a tests-only PR plans no stack, a re-run of run 51146457494
+fails its selftest job (F-057) before any apply job, and `workflow_dispatch` never plans or applies. P15 proves the file is
+the base file plus exactly that line and that no workflow, stack, library or Terraform path changed. A later reviewed change
+to that file may remove it.
+
+F-057: `scripts/tests/deploy-approval.test.sh` built a presentation time from a bare time of day, so the suite failed on
+every day after 2026-12-22 and blocked CI. It now uses the fixed UTC date; regression case D0 asserts the value.
+
+Order: `pr` -> owner review -> `merge` (owner approves each request only after its OWNER ACTION line) -> Stage B verify
+`bv1`-`bv5` -> owner acceptance -> WP6 Step 7a. Nothing here closes a finding; closure needs the evidence named in each row.
+
+### r4 M6: subsequent-evidence disposition (owner acceptance 2026-12-23 18:43Z)
+
+This is a separately accepted disposition, **not a retroactive M6 PASS**. The r4 merge run's M6 (platform-validate on
+`e45a3be`, push run 51146457494) stays **OPEN** in its historical record: P27 (F-030 billing-account cost) was throttled
+(F-053 class) while 51 other checks passed. Both M3 FAILED results (runs 51073092619 and 51146457494) are unchanged.
+
+Subsequent read-only evidence on clean `main` = `origin/main` = `e45a3beda5613372f50abda906571fb6742f7529`:
+`~/lz-evidence/wp6-assure-b-r4/m6-recheck-20261223T182146Z-1379847.out` (owner's machine): exit 0, RESULT PASS, 52 PASS
+lines, 0 FAIL or OPEN lines, P9, P15c, P16 and P25c PASS (`M6_RECHECK_PASS`). An earlier attempt,
+`m6-recheck-20261223T180053Z-1365926.out`, was interrupted by the owner (Ctrl-C) and is kept as OPEN (incomplete). The
+owner accepted the subsequent evidence as satisfying the M6 question for Stage B; it closes nothing else.

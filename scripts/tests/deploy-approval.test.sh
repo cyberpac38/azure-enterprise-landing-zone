@@ -50,12 +50,15 @@ snap(){ # EPOCH [JQ-FILTER]: the run as GitHub showed it at that second (the rec
 J1=157700574941; J2=157701479820; D1=8759988378; D2=8760021025
 dec(){ da_decide "$1" "$2"; }
 cw(){ da_ctx wait "$RUN" "$M" 1 "$1" "${2:-}" "${3:-}"; }                       # N DONE-JOBS DONE-DEPS
-cd1(){ da_ctx decision "$RUN" "$M" 1 0 "" "" "$J1" "$D1" "$(ep "$1")" "apply (10-management)"; }   # PRESENTED-AT
+cd1(){ da_ctx decision "$RUN" "$M" 1 0 "" "" "$J1" "$D1" "$(t "$1")" "apply (10-management)"; }   # PRESENTED-AT (F-057: a time of 2026-12-22, never of the day the test runs)
 is(){ # LABEL VERDICT-PREFIX ACTUAL
   case "$3" in "$2"*) ok "$1: $3";; *) ko "$1: wanted [$2...], got [$3]";; esac; }
 t(){ ep "2026-12-22T$1Z"; }
 
 echo "== D: decisions on snapshots of the real timeline"
+# F-057 regression: the presentation time is the fixed UTC second of the real run, whatever day the test runs on
+p=$(jq -r .presented_at <<<"$(cd1 13:48:30)")
+[ "$p" = 1797947310 ] && ok "D0 presented time 13:48:30 is 2026-12-22T13:48:30Z (1797947310) on any run day (F-057)" || ko "D0 presented time is ${p:-unreadable}, wanted 1797947310 (2026-12-22T13:48:30Z): the test depends on the day it runs (F-057)"
 is "D1 request 1 appears (13:48:25): presented as job 10, deployment 1" "REQUEST $J1 $D1 apply (10-management)" "$(dec "$(snap "$(t 13:48:25)")" "$(cw 0)")"
 is "D2 before any request (13:48:00): nothing yet" "NONE" "$(dec "$(snap "$(t 13:48:00)")" "$(cw 0)")"
 is "D3 owner deciding (13:48:40, presented 13:48:30)" "WAIT" "$(dec "$(snap "$(t 13:48:40)")" "$(cd1 13:48:30)")"
