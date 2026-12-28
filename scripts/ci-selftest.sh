@@ -23,6 +23,7 @@
 # trailer and test fixtures assemble addresses at run time, so the tree holds none.
 # Prints one "EVIDENCE ci-selftest" record (mode, version, counts, result). Exit 0 PASS, 1 FAIL, 2 OPEN.
 # Limits: ShellCheck and these text rules do not prove a script correct; contracts, the completion gate and review stay.
+# AC11 TEST STIMULUS (WP6 Stage B, owner-approved 2026-12-23, F-055/F-056): no function, not a control; it only makes this PR change a scripts/ci-* path so that all 5 stacks plan and the merge run raises the 4 compare-only production requests AC11 needs.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=scripts/lib/evidence.sh
