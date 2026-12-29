@@ -12,7 +12,8 @@
 # tightened P25 to the mg-online state only (14 named policy assignments, roles, 0 resources); fallback 1 made P25c
 # require the temporary RBAC Administrator without a condition (F-046). Step 5d: P25c Contributor only; P7c repeats the
 # landing-zone deny probes on subscription 2 (scripts/lib/lz-probes.sh). Step 6: P25 checks subscription 2 against
-# docs/validation/wp6/sub2-inventory.tsv; P25d/e/f, P19b, P27 (stack 40 part 1). F-047: shared Azure lookups from
+# docs/validation/wp6/sub2-inventory.tsv; P25d/e/f, P19b, P27 (stack 40 part 1). Step 7a: P28 (the spoke and its VNet flow log); P25d compares
+# the budget amount as a number through lz_num_eq (F-059); P25 leaves flow logs to P28. F-047: shared Azure lookups from
 # scripts/lib/az-lookups.sh (retried reads; P1 and P2 report an unreadable value OPEN instead of FAIL).
 # READ-ONLY: az (GET, the management-group getEntities read (POST), `account list --refresh` (local profile only), preflight `deployment sub validate`, Cost Management and Log Analytics queries), gh api (GET), git.
 # Elevation must be OFF. Exit 0 PASS, 1 FAIL, 2 OPEN. Inputs: docs/validation/wp4/runs.env (FIX_AT, PURGE_DONE_AT).
@@ -468,7 +469,9 @@ else
   # expected inventory (S6-2 A): rg rows -> "rg|<name>", res rows -> "res|<type, lower case>|<name>|<group, lower case>"
   # (ARM may return a resource's group name in another case than the group itself; names are case-insensitive)
   p2want=$(awk -F'\t' 'NR > 1 && $1 == "rg" {print "rg|" $3} NR > 1 && $1 == "res" {print "res|" tolower($2) "|" $3 "|" tolower($4)}' docs/validation/wp6/sub2-inventory.tsv 2>/dev/null | LC_ALL=C sort)
-  p2inv=$(lz_inventory "$SUB2" | awk -F'|' -v OFS='|' '$1 == "res" {$4 = tolower($4)} {print}' | LC_ALL=C sort; exit "${PIPESTATUS[0]}") || p2inv=UNREADABLE
+  # Flow logs (child resources of the watcher) are left to P28, which reads the watcher's flow-log list directly and
+  # requires exactly the inventory's flowlog rows; whether ARM's resource list shows them is not relied on (WP6 Step 7a).
+  p2inv=$(lz_inventory "$SUB2" | awk -F'|' -v OFS='|' '$1 == "res" {$4 = tolower($4)} !($1 == "res" && $2 == "microsoft.network/networkwatchers/flowlogs") {print}' | LC_ALL=C sort; exit "${PIPESTATUS[0]}") || p2inv=UNREADABLE
   p2un=$(lz_untagged "$SUB2" "owner environment workload cost-center managed-by repository") || p2un=UNREADABLE
   p2miss=$(comm -23 <(echo "$p2want") <(echo "$p2inv") | grep . | paste -sd' '); p2xtra=$(comm -13 <(echo "$p2want") <(echo "$p2inv") | grep . | paste -sd' ')
   p2nr2=$(grep -c '^r' <<<"$p2want")
@@ -500,8 +503,10 @@ if [ -z "$SUB2" ]; then open "P25d-f, P19b subscription 2 not available"; else
   p6bn=$(awk -F'\t' 'NR > 1 && $1 == "budget" {print $3}' docs/validation/wp6/sub2-inventory.tsv 2>/dev/null)
   p6dn=$(awk -F'\t' 'NR > 1 && $1 == "diag" {print $3}' docs/validation/wp6/sub2-inventory.tsv 2>/dev/null)
   if p6b=$(lz_budgets "$SUB2"); then
-    if [ -n "$p6bn" ] && [ "$(grep -c . <<<"$p6b")" = 1 ] && grep -qE "^$p6bn\|10(\.0+)?\|Monthly\|4\|Owner\|0$" <<<"$p6b"; then
+    IFS='|' read -r p6n1 p6a p6r <<<"$p6b"; lz_num_eq "$p6a" 10; p6q=$?   # F-059: amount compared as a number (Azure returns 10.0)
+    if [ -n "$p6bn" ] && [ "$(grep -c . <<<"$p6b")" = 1 ] && [ "$p6n1" = "$p6bn" ] && [ "$p6q" = 0 ] && [ "$p6r" = "Monthly|4|Owner|0" ]; then
       pass "P25d F-030 subscription 2 budget $p6bn: US\$10 monthly, 4 alerts to the Owner role, no email address"
+    elif [ "$(grep -c . <<<"$p6b")" = 1 ] && [ "$p6q" = 2 ]; then open "P25d F-030 subscription 2 budget amount not a number: [$p6a]"
     else fail "P25d F-030 subscription 2 budgets (name|amount|grain|alerts|roles|emails): [$(paste -sd' ' <<<"$p6b")] want exactly [$p6bn|10|Monthly|4|Owner|0]"; fi
   else open "P25d F-030 subscription 2 budgets not readable"; fi
   p6w=$(tr 'A-Z' 'a-z' <<<"/subscriptions/$SUB/resourceGroups/rg-mgmt-prod-eus2-001/providers/Microsoft.OperationalInsights/workspaces/law-mgmt-prod-eus2-001")
@@ -523,6 +528,31 @@ if [ -z "$SUB2" ]; then open "P25d-f, P19b subscription 2 not available"; else
       && pass "P19b F-037 subscription 2: NetworkWatcherRG holds the only watcher, NetworkWatcher_eastus2, eastus2, six tags, managed by Terraform" \
       || fail "P19b F-037 subscription 2 watcher: [$p6ns] watchers in inventory=$p6nc"
   else fail "P19b F-037 subscription 2: NetworkWatcher_eastus2 not found in NetworkWatcherRG (or not readable)"; fi
+  # P28 (WP6 Step 7a, ADR-0005, S7a-1 A, S7a-2 A): the spoke exactly as reviewed, names only (no ID printed):
+  #   VNet 10.101.0.0/24, 0 peerings (Step 7b), one subnet 10.101.0.0/26 with the NSG and no default outbound access;
+  #   NSG with 0 custom rules; the flow-log account StorageV2 Standard_LRS with shared key DISABLED (unset = enabled =
+  #   FAIL), HTTPS only, TLS 1.2, no anonymous blob access, no cross-tenant replication, firewall default Deny with only
+  #   the trusted-services bypass and 0 IP / 0 VNet rules (owner decision 2026-12-29T14:23Z); and on NetworkWatcher_eastus2
+  #   exactly the flowlog rows of sub2-inventory.tsv: enabled, version 2, retention 7 days, no traffic analytics, target
+  #   the spoke VNet and storage the flow-log account, both in subscription 2. Configured and enabled only: VNet flow logs
+  #   record VM/VMSS NIC traffic, so the write proof is Step 8's (S7a-1). Unreadable is OPEN.
+  p8fl=$(awk -F'\t' 'NR > 1 && $1 == "flowlog" {print $3}' docs/validation/wp6/sub2-inventory.tsv 2>/dev/null | LC_ALL=C sort)
+  P28S="vnet|10.101.0.0/24|peerings=0|subnets=1
+subnet|snet-workload-online-prod-eus2-001|10.101.0.0/26|nsg=nsg-workload-online-prod-eus2-001|default-outbound=false
+nsg|nsg-workload-online-prod-eus2-001|custom-rules=0
+account|StorageV2|Standard_LRS|shared-key=false|https-only=true|tls=TLS1_2|blob-public=false|cross-tenant=false|firewall=Deny|bypass=AzureServices|ip-rules=0|vnet-rules=0"
+  P28F=$(while read -r p8n; do [ -n "$p8n" ] && echo "$p8n|enabled=true|version=2|retention=true/7|traffic-analytics=false|target=virtualnetworks/vnet-spoke-online-prod-eus2-001|target-same-sub=true|storage=stflowonlineeus2001|storage-same-sub=true"; done <<<"$p8fl")
+  p8m=""; for p8r in "rg|rg-network-online-prod-eus2-001" "res|microsoft.network/virtualnetworks|vnet-spoke-online-prod-eus2-001|" "res|microsoft.network/networksecuritygroups|nsg-workload-online-prod-eus2-001|" "res|microsoft.storage/storageaccounts|stflowonlineeus2001|"; do
+    grep -qF -- "$p8r" <<<"${p2inv:-UNREADABLE}" || p8m="$p8m ${p8r#*|}"; done
+  if [ -z "$p8fl" ]; then open "P28 spoke: no flowlog row in docs/validation/wp6/sub2-inventory.tsv (not readable or not yet listed)"
+  elif [ "${p2inv:-UNREADABLE}" = UNREADABLE ]; then open "P28 spoke: subscription 2 inventory not readable"
+  elif [ -n "$p8m" ]; then fail "P28 spoke: not deployed in subscription 2 (readable inventory lacks:${p8m})"
+  elif ! p8s=$(lz_spoke_state "$SUB2" rg-network-online-prod-eus2-001 vnet-spoke-online-prod-eus2-001 nsg-workload-online-prod-eus2-001 stflowonlineeus2001); then
+    open "P28 spoke: VNet, NSG or flow-log account listed but not readable"
+  elif ! p8f=$(lz_flow_logs "$SUB2" NetworkWatcherRG NetworkWatcher_eastus2); then open "P28 spoke: flow logs of NetworkWatcher_eastus2 not readable"
+  elif [ "$p8s" = "$P28S" ] && [ "$p8f" = "$P28F" ]; then
+    pass "P28 spoke: vnet-spoke-online-prod-eus2-001 10.101.0.0/24, 0 peerings, one /26 subnet with its NSG (0 custom rules); stflowonlineeus2001 shared key disabled, HTTPS, TLS 1.2, no public blob, firewall Deny (trusted services only); $(grep -c . <<<"$p8f") VNet flow log enabled, v2, 7 days, no traffic analytics (configured; write proof is Step 8)"
+  else fail "P28 spoke differs (got | want): $(diff <(echo "$p8s"; echo "$p8f") <(echo "$P28S"; echo "$P28F") | grep '^[<>]' | paste -sd' ')"; fi
 fi
 p27e=$(mktemp)
 if p27=$(lz_billing_mtd 2> "$p27e"); then

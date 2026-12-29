@@ -7,6 +7,7 @@
 #   D*  da_decide on snapshots taken at chosen moments of that timeline (positive and negative)
 #   L*  the whole loop da_approvals on the simulated timeline: GitHub clock, owner clicks, C1 probe (a fake with a
 #       pinned checksum), sleep advancing the clock; the incident of 2026-12-22 is replayed (approvals after a stop)
+#   D41-D60, L15-L22: apply mode for one real apply (WP6 Step 7a: DA_APPLY_JOBS + DA_EXPECT); DA-M14..DA-M18 its mutants
 #   mutants DA-M1..DA-M13: each weakening of the library must turn at least one case FAIL; a mutant counts as killed only
 #       when this file itself reports FAIL (its summary line), never on a crash or a missing replacement
 # Usage (repository root): bash scripts/tests/deploy-approval.test.sh. Exit 0 PASS, 1 FAIL.
@@ -171,6 +172,104 @@ o=$(DA_REVIEWER="" loop "$(t 13:48:00)"); rc=$?
 if grep -nE 'state=(approved|rejected)|-X (POST|PUT|PATCH|DELETE)|--method|/cancel|/rerun|gh run (cancel|rerun)' "$LIB" | grep -v '^[0-9]*:[[:space:]]*#'; then ko "L13 a write in the library"
 else ok "L13 the library holds no review, cancel, re-run or other write"; fi
 
+echo "== A: apply mode for one real apply (WP6 Step 7a; DA_APPLY_JOBS + DA_EXPECT); the cases above run with both unset"
+# one-job timeline in the shape of the real run: apply (40-landing-zones) waiting -> queued -> in_progress -> success,
+# compare success and apply step success (a real apply); the other jobs of the push run completed or skipped
+JA=900000000001; DA_=900000000101; RA=9000000001
+TA='[{"job":900000000001,"name":"apply (40-landing-zones)","dep":900000000101,"w":["2026-12-28T20:00:10Z"],"q":"2026-12-28T20:01:00Z","i":"2026-12-28T20:01:06Z","s":"2026-12-28T20:03:30Z"}]'
+ENDA=$(ep 2026-12-28T20:03:40Z)
+ta(){ ep "2026-12-28T$1Z"; }
+snapA(){ # EPOCH [JQ-FILTER] [APPLY-STEP-CONCLUSION]
+  jq -nc --argjson tl "$TA" --argjson t "$1" --argjson end "$ENDA" --arg run "$RA" --arg m "$M" --arg rp "$RP" --arg ap "${3:-success}" '
+    def ep: fromdateiso8601;
+    def st($x; $state; $at): {state: $state, created_at: $at, log_url: "https://github.com/\($rp)/actions/runs/\($run)/job/\($x.job)"};
+    {run: {event: "push", head_sha: $m, run_attempt: 1, status: (if $t >= $end then "completed" else "in_progress" end)},
+     jobs: ([{id: 900000000901, name: "changes", status: "completed", conclusion: "success"}, {id: 900000000902, name: "selftest", status: "completed", conclusion: "success"},
+             {id: 900000000903, name: "static (40-landing-zones)", status: "completed", conclusion: "success"},
+             {id: 900000000904, name: "plan (40-landing-zones)", status: "completed", conclusion: "skipped"},
+             {id: 900000000905, name: "ci-result", status: "completed", conclusion: "success"}]
+            + [$tl[] | select(($t >= (.w[0] | ep)))
+               | {id: .job, name: .name, run_id: ($run | tonumber), run_attempt: 1,
+                  status: (if $t >= (.s | ep) then "completed" elif $t >= (.i | ep) then "in_progress" elif $t >= (.q | ep) then "queued" else "waiting" end),
+                  conclusion: (if $t >= (.s | ep) then "success" else null end),
+                  steps: [{name: "Plan on main and compare with the reviewed plan", conclusion: "success"}, {name: "Apply the compared plan", conclusion: $ap}]}]),
+     pending: [$tl[] | select($t >= (.w[0] | ep) and $t < (.q | ep)) | {environment: {name: "production"}}],
+     reviews: [$tl[] | select($t >= (.q | ep)) | {state: "approved", comment: "", environments: [{name: "production"}], user: {login: "cyberpac38", type: "User"}}],
+     deps: [$tl[] | . as $x | select($t >= (.w[0] | ep))
+            | {id: .dep, created_at: .w[0],
+               statuses: ([.w[] | st($x; "waiting"; .)] + [["queued", .q], ["in_progress", .i], ["success", .s]
+                          | select($t >= (.[1] | ep)) | st($x; .[0]; .[1])] | reverse)}]}
+    | '"${2:-.}"; }
+cwa(){ da_ctx wait "$RA" "$M" 1 "$1" "${2:-}" "${3:-}"; }
+pa(){ ( export DA_APPLY_JOBS="$1" DA_EXPECT="$2"; da_params > /dev/null && echo "$DA_MODE $DA_COUNT" ); }
+# parameters
+[ "$(unset DA_APPLY_JOBS DA_EXPECT; da_params > /dev/null && echo "$DA_MODE $DA_COUNT $DA_APPLY")" = "compare-only 4 $(jq -c . <<<"$DA_APPLY_ALL")" ] \
+  && ok "D41 parameters unset: compare-only, the 4 AC11 jobs (today's behaviour)" || ko "D41 defaults"
+[ "$(pa '["apply (40-landing-zones)"]' apply)" = "apply 1" ] && ok "D42 Step 7a parameters accepted: apply, 1 job" || ko "D42 step 7a parameters"
+r=0; for x in 'Apply|["apply (40-landing-zones)"]' 'apply|[]' 'apply|["apply (99-other)"]' 'compare-only|["apply (10-management)","apply (10-management)"]' \
+  'apply|["apply (30-connectivity)","apply (40-landing-zones)"]' 'apply|not json' 'apply|"apply (40-landing-zones)"' '|[1]'; do
+  ( export DA_EXPECT="${x%%|*}" DA_APPLY_JOBS="${x#*|}"; [ -n "$DA_EXPECT" ] || unset DA_EXPECT; da_params > /dev/null ); [ $? = 2 ] || { r=1; echo "  accepted: $x"; }; done
+[ $r = 0 ] && ok "D43 bad parameters are OPEN (8 cases: case, empty, unknown, duplicate, apply with 2 jobs, not JSON, not a list, not names)" || ko "D43 bad parameters"
+# decisions with the Step 7a list
+dA(){ ( export DA_APPLY_JOBS='["apply (40-landing-zones)"]' DA_EXPECT=apply; da_params > /dev/null; da_decide "$1" "$2" ); }
+is "D44 apply mode: the 40 request is presented" "REQUEST $JA $DA_ apply (40-landing-zones)" "$(dA "$(snapA "$(ta 20:00:20)")" "$(cwa 0)")"
+is "D45 apply mode: apply (30-connectivity) waiting is not the authorized job" "STOP (2) the waiting job is not one of the 1 apply jobs" "$(dA "$(snapA "$(ta 20:00:20)" '.jobs |= map(if .status == "waiting" then .name = "apply (30-connectivity)" else . end)')" "$(cwa 0)")"
+is "D46 apply mode: run ends with no request" "STOP run $RA completed after 0 of 1" "$(dA "$(snapA "$(ta 20:00:05)" '.run.status = "completed"')" "$(cwa 0)")"
+is "D47 apply mode: pull_request run" "STOP (1)" "$(dA "$(snapA "$(ta 20:00:20)" '.run.event = "pull_request"')" "$(cwa 0)")"
+# job outcome (the real da_job_done, gh_jobs from the snapshot)
+jd(){ # MODE APPLY-STEP [JQ-FILTER]
+  ( JD_AP=$2; JD_F=${3:-.}   # the helper's own arguments: inside gh_jobs, $2 and $3 would be gh_jobs's
+    [ "$1" = apply ] && export DA_APPLY_JOBS='["apply (40-landing-zones)"]' DA_EXPECT=apply; da_params > /dev/null
+    gh_jobs(){ snapA "$ENDA" "{jobs: (.jobs | map(select(.id == $JA)))} | $JD_F" "$JD_AP"; }; WP6_SB_POLL=1 WP6_SB_JOB_WAIT=2 da_job_done "$RA" 1 "$JA" > /dev/null ); }
+jd apply success && ok "D48 apply mode: job success, compare success, apply success is accepted" || ko "D48 real apply rejected"
+jd apply skipped && ko "D49 apply mode accepted an apply step skipped (no-op where an apply was expected)" || ok "D49 apply mode: apply step skipped is a stop"
+jd compare-only success && ko "D50 compare-only accepted an apply step success (a real apply where none was expected)" || ok "D50 compare-only: apply step success is a stop"
+jd compare-only skipped && ok "D51 compare-only: success success skipped still accepted" || ko "D51 compare-only regression"
+r=0; for f in '.jobs |= map(.conclusion = "failure")' '.jobs |= map(.steps[0].conclusion = "failure")' '.jobs |= map(.conclusion = "cancelled")' \
+  '.jobs |= map(.steps += [.steps[1]])' '.jobs |= map(del(.steps))' '.jobs |= map(.conclusion = null)' '.jobs |= map(.steps[1].conclusion = "failure")'; do
+  jd apply success "$f" && { r=1; echo "  accepted: $f"; }; done
+[ $r = 0 ] && ok "D52 apply mode: failure, compare failure, cancelled, duplicated step, no steps, no conclusion, apply failure are all stops (7)" || ko "D52 ambiguous outcomes"
+# final read (pure)
+fc(){ jq -nc --argjson j "$JA" --argjson d "$DA_" --arg m "$M" '{job: $j, dep: $d, merge: $m, attempt: 1, reviewer: "cyberpac38"}'; }
+F2=$(snapA "$((ENDA + 5))")
+is "D53 final read: completed run, one apply job success, others success or skipped, one approval" "VERIFIED" "$(da_final_decide "$F2" "$(fc)")"
+is "D54 final read: another apply job in the run (skipped)" "STOP final read: apply jobs in the run are not exactly" "$(da_final_decide "$(jq -c '.jobs += [{id: 7, name: "apply (30-connectivity)", status: "completed", conclusion: "skipped"}]' <<<"$F2")" "$(fc)")"
+is "D55 final read: another apply job waiting" "STOP final read: apply jobs in the run are not exactly" "$(da_final_decide "$(jq -c '.jobs += [{id: 7, name: "apply (10-management)", status: "waiting"}]' <<<"$F2")" "$(fc)")"
+is "D56 final read: ci-result failed" "STOP final read: job(s) not successful: ci-result" "$(da_final_decide "$(jq -c '.jobs |= map(if .name == "ci-result" then .conclusion = "failure" else . end)' <<<"$F2")" "$(fc)")"
+is "D57 final read: a second approval in the history" "STOP final read: review history" "$(da_final_decide "$(jq -c '.reviews += .reviews' <<<"$F2")" "$(fc)")"
+is "D58 final read: another production deployment of the merge commit" "STOP final read: another production deployment" "$(da_final_decide "$(jq -c '.deps += [{id: 5, statuses: []}]' <<<"$F2")" "$(fc)")"
+is "D59 final read: run still in progress" "WAIT" "$(da_final_decide "$(snapA "$(ta 20:03:35)")" "$(fc)")"
+is "D60 final read: unreadable input" "STOP final read input unreadable" "$(da_final_decide 'not json' "$(fc)")"
+# the loop in apply mode (real da_job_done and da_final; GitHub = the one-job timeline)
+loopA(){ # CLOCK-START [SNAP-FILTER] [APPLY-STEP]
+  ( CLOCK=$1; FILTER=${2:-.}; AP=${3:-success}
+    sleep(){ CLOCK=$((CLOCK + ${1%s})); }
+    gh_run_attempt(){ echo 1; }
+    gh_server_epoch(){ echo "$CLOCK"; }
+    da_snapshot(){ [ -z "${SNAP_FAIL_AFTER:-}" ] || [ "$CLOCK" -lt "$SNAP_FAIL_AFTER" ] || return 2; snapA "$CLOCK" "$FILTER" "$AP"; }
+    gh_jobs(){ snapA "$CLOCK" "{jobs: .jobs}" "$AP"; }
+    export DA_C1=$T/c1/probe.sh DA_C1_SHA=$GOOD_SHA WP6_SB_POLL=5 DA_AFTER_STOP_WAIT=60 DA_APPLY_JOBS="${LA_JOBS-[\"apply (40-landing-zones)\"]}" DA_EXPECT="${LA_EXPECT-apply}"
+    da_approvals "$RA" "$M" 3> /dev/null ) 2>&1; }
+o=$(loopA "$(ta 20:00:00)"); rc=$?
+{ [ $rc = 0 ] && grep -q '^AC11: 1 of 1 deployment request observed by C1' <<<"$o" && grep -q 'final read: run completed' <<<"$o" \
+  && [ "$(grep -c 'OWNER ACTION' <<<"$o")" = 1 ] && grep -q 'expected: a REAL APPLY' <<<"$o" && ! grep -q 'SECURITY STOP' <<<"$o"; } \
+  && ok "L15 apply mode, real apply: 1 of 1 verified, C1 before OWNER ACTION, final read verified" || ko "L15 rc=$rc $(tail -3 <<<"$o")"
+o=$(loopA "$(ta 20:00:00)" . skipped); rc=$?
+[ $rc = 1 ] && grep -q 'SECURITY STOP: (5)/(6) apply (40-landing-zones) did not end with compare success and apply success' <<<"$o" && ok "L16 apply mode, apply step skipped: SECURITY STOP" || ko "L16 rc=$rc $(tail -2 <<<"$o")"
+o=$(loopA "$(ta 20:00:00)" 'if .run.status == "completed" then .jobs += [{id: 7, name: "apply (30-connectivity)", status: "completed", conclusion: "skipped"}] else . end'); rc=$?
+[ $rc = 1 ] && grep -q 'SECURITY STOP: final read: apply jobs in the run are not exactly' <<<"$o" && ok "L17 apply mode, unexpected apply job in the finished run: SECURITY STOP" || ko "L17 rc=$rc $(tail -2 <<<"$o")"
+o=$(loopA "$(ta 20:00:00)" 'if .run.status == "completed" then .jobs |= map(if .name == "ci-result" then .conclusion = "failure" else . end) else . end'); rc=$?
+[ $rc = 1 ] && grep -q 'SECURITY STOP: final read: job(s) not successful' <<<"$o" && ok "L18 apply mode, final run verification fails: SECURITY STOP" || ko "L18 rc=$rc $(tail -2 <<<"$o")"
+o=$(SNAP_FAIL_AFTER=$ENDA loopA "$(ta 20:00:00)"); rc=$?
+[ $rc = 2 ] && grep -q 'final read: snapshot unreadable (OPEN)' <<<"$o" && ok "L19 apply mode, final read unreadable: OPEN" || ko "L19 rc=$rc $(tail -2 <<<"$o")"
+o=$(LA_EXPECT=bogus loopA "$(ta 20:00:00)"); rc=$?
+[ $rc = 2 ] && ! grep -q 'OWNER ACTION' <<<"$o" && ok "L20 bad DA_EXPECT: OPEN, nothing presented" || ko "L20 rc=$rc"
+o=$(LA_JOBS='["apply (30-connectivity)","apply (40-landing-zones)"]' loopA "$(ta 20:00:00)"); rc=$?
+[ $rc = 2 ] && ! grep -q 'OWNER ACTION' <<<"$o" && ok "L21 apply mode with 2 jobs: OPEN, nothing presented" || ko "L21 rc=$rc"
+o=$(loopA "$(ta 20:00:00)" '.jobs += [{id: 7, name: "apply (30-connectivity)", status: "queued"}]'); rc=$?
+[ $rc = 1 ] && ! grep -q 'OWNER ACTION' <<<"$o" && grep -q 'SECURITY STOP: the run holds apply job(s) outside the authorized set: apply (30-connectivity) (queued)' <<<"$o" \
+  && ok "L22 apply mode, CI selected another apply job: SECURITY STOP before anything is presented" || ko "L22 rc=$rc $(tail -2 <<<"$o")"
+
 if [ -z "${DA_MUTANT_RUN:-}" ] && [ "$bad" != 0 ]; then ko "mutants not run: the unmutated library already fails (a kill would prove nothing)"
 elif [ -z "${DA_MUTANT_RUN:-}" ]; then
   echo "== mutants (killed only when this test reports FAIL on a case the unmutated library passed)"
@@ -196,6 +295,11 @@ sys.exit(3) if c != 1 else open(sys.argv[2],"w").write(s.replace(o, sys.argv[4])
   mut DA-M11 '[ "$rc" = 0 ] || da_after_stop' '[ "$rc" = 0 ] || true da_after_stop'
   mut DA-M12 'IN("queued", "in_progress", "completed")' 'IN("in_progress", "completed")'
   mut DA-M13 'if $r > $c.n then "STOP approval recorded' 'if false then "STOP approval recorded'
+  mut DA-M14 'then [ "$s" = "success success success" ];' 'then [ "$s" = "success success success" ] || [ "$s" = "success success skipped" ];'
+  mut DA-M15 'da_final "$jid" "$dep" || return $?' ':'
+  mut DA-M16 'da_params || return 2' 'da_params || true'
+  mut DA-M17 'else [ "$s" = "success success skipped" ]; fi; }' 'else [ "$s" = "success success skipped" ] || [ "$s" = "success success success" ]; fi; }'
+  mut DA-M18 '[ -z "$q" ] || { da_keep "stop-snapshot.json" "$DA_S"; da_stop "$RUN_" "the run holds' '[ -n "$q" ] || { da_keep "stop-snapshot.json" "$DA_S"; da_stop "$RUN_" "the run holds'
 fi
 [ "$bad" = 0 ] && { echo "PASS  deploy-approval self-test: $n cases (real timeline of run 51073092619, negatives, loop${DA_MUTANT_RUN:+; mutant run})"; exit 0; }
 echo "FAIL  deploy-approval self-test: see FAIL lines above ($n cases)"; exit 1

@@ -129,3 +129,40 @@ lz_billing_mtd(){ local ba body i out e cause=unreadable
     else cause=$(grep -oE '\(([A-Za-z]+)\)' "$e" | head -1 | tr -d '()'); cause=${cause:-unreadable}; break; fi
     [ "$i" -lt "$LZ_RETRIES" ] && sleep $((LZ_COST_SLEEP * i)); done
   rm -f "$e"; echo "lz_billing_mtd: $cause" >&2; return 1; }
+
+# ---- WP6 Step 7a (the spoke and its VNet flow log; used by P28 and the Step 7a step script) ----
+# lz_num_eq A B: 0 if A and B are numbers with the same value (10 = 10.0 = 10.00), 1 if both are numbers and differ,
+# 2 if either is missing or not a plain decimal number (malformed is never equal and never unequal: callers say OPEN).
+# Register F-059: the Step 7a-0 preflight compared Azure's 10.0 with the text "10" and reported a false FAIL.
+lz_num_eq(){ local re='^-?[0-9]+(\.[0-9]+)?$'
+  [[ "${1:-}" =~ $re ]] && [[ "${2:-}" =~ $re ]] || return 2
+  awk -v a="$1" -v b="$2" 'BEGIN{exit !(a + 0 == b + 0)}'; }
+
+# lz_spoke_state SUB RG VNET NSG ACCOUNT: the spoke as four kinds of line, names only (no ID is printed; an ID is reduced
+# to "<type>/<name>" and "same-sub=true|false"); return 1 if any read is unreadable.
+#   vnet|<address prefixes, sorted, comma>|peerings=<n>|subnets=<n>
+#   subnet|<name>|<prefix>|nsg=<NSG name or none>|default-outbound=<true|false|unset>
+#   nsg|<name>|custom-rules=<n>
+#   account|<kind>|<sku>|shared-key=<allowSharedKeyAccess|unset>|https-only=<..>|tls=<..>|blob-public=<..>|cross-tenant=<..>
+#     |firewall=<networkAcls.defaultAction|unset>|bypass=<networkAcls.bypass|unset>|ip-rules=<n>|vnet-rules=<n>
+# allowSharedKeyAccess is unset (null) on an account that never set it, and unset means ENABLED: it is printed as "unset",
+# never as false.
+lz_spoke_state(){ local b="/subscriptions/$1/resourceGroups/$2/providers" v n a
+  v=$(lz_get "$b/Microsoft.Network/virtualNetworks/$3?api-version=2024-05-01") && jq -e '.properties | type == "object"' <<<"$v" > /dev/null 2>&1 || return 1
+  n=$(lz_get "$b/Microsoft.Network/networkSecurityGroups/$4?api-version=2024-05-01") && jq -e '.properties | type == "object"' <<<"$n" > /dev/null 2>&1 || return 1
+  a=$(lz_get "$b/Microsoft.Storage/storageAccounts/$5?api-version=2023-05-01") && jq -e '.properties | type == "object"' <<<"$a" > /dev/null 2>&1 || return 1
+  jq -r '"vnet|\([.properties.addressSpace.addressPrefixes[]?] | sort | join(","))|peerings=\([.properties.virtualNetworkPeerings[]?] | length)|subnets=\([.properties.subnets[]?] | length)",
+    (.properties.subnets[]? | "subnet|\(.name)|\(.properties.addressPrefix // ([.properties.addressPrefixes[]?] | join(",")))|nsg=\(.properties.networkSecurityGroup.id // "none" | split("/") | last)|default-outbound=\(.properties.defaultOutboundAccess | if . == null then "unset" else tostring end)")' <<<"$v" || return 1
+  jq -r '"nsg|\(.name)|custom-rules=\([.properties.securityRules[]?] | length)"' <<<"$n" || return 1
+  jq -r 'def s: if . == null then "unset" else tostring end; "account|\(.kind)|\(.sku.name)|shared-key=\(.properties.allowSharedKeyAccess | s)|https-only=\(.properties.supportsHttpsTrafficOnly | s)|tls=\(.properties.minimumTlsVersion | s)|blob-public=\(.properties.allowBlobPublicAccess | s)|cross-tenant=\(.properties.allowCrossTenantReplication | s)|firewall=\(.properties.networkAcls.defaultAction | s)|bypass=\(.properties.networkAcls.bypass | s)|ip-rules=\((.properties.networkAcls.ipRules // []) | length)|vnet-rules=\((.properties.networkAcls.virtualNetworkRules // []) | length)"' <<<"$a" || return 1; }
+
+# lz_flow_logs SUB WATCHER_RG WATCHER: one line per flow log on the watcher, sorted:
+#   "<name>|enabled=<..>|version=<..>|retention=<enabled>/<days>|traffic-analytics=<true|false>|target=<type>/<name>|
+#    target-same-sub=<..>|storage=<name>|storage-same-sub=<..>"
+# An absent flowAnalyticsConfiguration (Azure returns {} when traffic analytics was never set) is traffic-analytics=false.
+# Return 1 if unreadable.
+lz_flow_logs(){ local j
+  j=$(lz_get "/subscriptions/$1/resourceGroups/$2/providers/Microsoft.Network/networkWatchers/$3/flowLogs?api-version=2024-05-01") && jq -e '.value | type == "array"' <<<"$j" > /dev/null 2>&1 || return 1
+  jq -r --arg s "/subscriptions/$1/" 'def tn: (split("/") | "\(.[-2] | ascii_downcase)/\(.[-1])"); def ss: ascii_downcase | startswith($s | ascii_downcase);
+    .value[] | .properties as $p
+    | "\(.name)|enabled=\($p.enabled)|version=\($p.format.version // "unset")|retention=\($p.retentionPolicy.enabled // "unset")/\($p.retentionPolicy.days // "unset")|traffic-analytics=\($p.flowAnalyticsConfiguration.networkWatcherFlowAnalyticsConfiguration.enabled // false)|target=\($p.targetResourceId // "" | tn)|target-same-sub=\($p.targetResourceId // "" | ss)|storage=\($p.storageId // "" | split("/") | last)|storage-same-sub=\($p.storageId // "" | ss)"' <<<"$j" | LC_ALL=C sort; }

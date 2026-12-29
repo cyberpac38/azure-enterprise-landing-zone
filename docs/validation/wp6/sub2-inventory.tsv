@@ -3,3 +3,8 @@ rg	-	NetworkWatcherRG	-	WP6 Step 6
 res	Microsoft.Network/networkWatchers	NetworkWatcher_eastus2	NetworkWatcherRG	WP6 Step 6
 budget	-	budget-lz-online-prod-001	-	WP6 Step 6
 diag	-	diag-activitylog-to-law-mgmt	-	WP6 Step 6
+rg	-	rg-network-online-prod-eus2-001	-	WP6 Step 7a
+res	Microsoft.Network/networkSecurityGroups	nsg-workload-online-prod-eus2-001	rg-network-online-prod-eus2-001	WP6 Step 7a
+res	Microsoft.Network/virtualNetworks	vnet-spoke-online-prod-eus2-001	rg-network-online-prod-eus2-001	WP6 Step 7a
+res	Microsoft.Storage/storageAccounts	stflowonlineeus2001	rg-network-online-prod-eus2-001	WP6 Step 7a
+flowlog	Microsoft.Network/networkWatchers/flowLogs	fl-vnet-spoke-online-prod-eus2-001	NetworkWatcherRG	WP6 Step 7a

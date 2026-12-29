@@ -1,0 +1,46 @@
+{
+  "name": "vnet-spoke-online-prod-eus2-001",
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/virtualNetworks/vnet-spoke-online-prod-eus2-001",
+  "etag": "W/\"00000000-0000-0000-0000-000000000000\"",
+  "type": "Microsoft.Network/virtualNetworks",
+  "location": "eastus2",
+  "tags": {
+    "owner": "cyber38",
+    "environment": "prod",
+    "workload": "lz-online",
+    "cost-center": "lab",
+    "managed-by": "terraform",
+    "repository": "cyberpac38/azure-enterprise-landing-zone"
+  },
+  "properties": {
+    "provisioningState": "Succeeded",
+    "resourceGuid": "00000000-0000-0000-0000-000000000000",
+    "addressSpace": {
+      "addressPrefixes": [
+        "10.101.0.0/24"
+      ]
+    },
+    "privateEndpointVNetPolicies": "Disabled",
+    "subnets": [
+      {
+        "name": "snet-workload-online-prod-eus2-001",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/virtualNetworks/vnet-spoke-online-prod-eus2-001/subnets/snet-workload-online-prod-eus2-001",
+        "etag": "W/\"00000000-0000-0000-0000-000000000000\"",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "addressPrefix": "10.101.0.0/26",
+          "networkSecurityGroup": {
+            "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/RG-NETWORK-ONLINE-PROD-EUS2-001/providers/Microsoft.Network/networkSecurityGroups/nsg-workload-online-prod-eus2-001"
+          },
+          "delegations": [],
+          "privateEndpointNetworkPolicies": "Disabled",
+          "privateLinkServiceNetworkPolicies": "Enabled",
+          "defaultOutboundAccess": false
+        },
+        "type": "Microsoft.Network/virtualNetworks/subnets"
+      }
+    ],
+    "virtualNetworkPeerings": [],
+    "enableDdosProtection": false
+  }
+}

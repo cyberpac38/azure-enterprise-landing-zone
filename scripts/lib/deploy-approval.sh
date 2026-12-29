@@ -30,7 +30,21 @@
 #
 # Env: DA_REVIEWER (required: the one login allowed to approve), DA_C1 and DA_C1_SHA (the C1 probe and its sha256),
 #   WP6_SB_POLL, WP6_SB_APPROVAL_WAIT, WP6_SB_DECISION_WAIT, WP6_SB_JOB_WAIT, DA_LAG_MAX, DA_AFTER_STOP_WAIT.
-DA_APPLY='["apply (10-management)","apply (20-alz-core)","apply (30-connectivity)","apply (40-landing-zones)"]'
+# Optional (WP6 Step 7a, owner decision 2026-12-28T20:39Z); unset = the AC11 behaviour above, unchanged:
+#   DA_APPLY_JOBS  JSON list of the expected apply jobs, 1-4 distinct names of the 4 below (default: all 4)
+#   DA_EXPECT      compare-only (default: job/compare/apply = success success skipped) | apply (exactly 1 job;
+#                  success success success, then a final read of the completed run: da_final)
+#   A bad value is OPEN before anything is read or presented.
+DA_APPLY_ALL='["apply (10-management)","apply (20-alz-core)","apply (30-connectivity)","apply (40-landing-zones)"]'
+DA_APPLY=$DA_APPLY_ALL; DA_MODE=compare-only; DA_COUNT=4
+da_params(){ # validate DA_APPLY_JOBS and DA_EXPECT; sets DA_APPLY, DA_MODE, DA_COUNT; exit 2 (OPEN) on a bad value
+  local j=${DA_APPLY_JOBS:-$DA_APPLY_ALL} m=${DA_EXPECT:-compare-only}
+  case "$m" in compare-only|apply) ;; *) echo "DA_EXPECT [$m] is not compare-only or apply: nothing presented (OPEN)"; return 2;; esac
+  jq -e --argjson all "$DA_APPLY_ALL" 'type == "array" and length >= 1 and length <= 4 and (unique | length) == length
+    and all(.[]; type == "string" and (. as $x | $all | index($x)) != null)' <<<"$j" > /dev/null 2>&1 \
+    || { echo "DA_APPLY_JOBS is not a list of 1-4 distinct known apply jobs: nothing presented (OPEN)"; return 2; }
+  [ "$m" = compare-only ] || [ "$(jq length <<<"$j")" = 1 ] || { echo "DA_EXPECT=apply needs exactly 1 job in DA_APPLY_JOBS: nothing presented (OPEN)"; return 2; }
+  DA_APPLY=$(jq -c . <<<"$j"); DA_MODE=$m; DA_COUNT=$(jq length <<<"$DA_APPLY"); }
 
 # ---- the decision (pure: no I/O but its arguments)
 da_decide(){ # SNAPSHOT-JSON CONTEXT-JSON: one verdict line (see the header)
@@ -63,11 +77,11 @@ da_decide(){ # SNAPSHOT-JSON CONTEXT-JSON: one verdict line (see the header)
       elif $c.phase == "wait" then
         if $r > $c.n then "STOP approval recorded before the request was presented (review history \($r), verified \($c.n))"
         elif ($pend | length) == 0 then
-          (if $s.run.status == "completed" then "STOP run \($c.run) completed after \($c.n) of 4 deployments" else "NONE" end)
+          (if $s.run.status == "completed" then "STOP run \($c.run) completed after \($c.n) of \($names | length) deployments" else "NONE" end)
         elif $pend != ["production"] then "STOP (2) the request is not exactly one production request: \($pend)"
         elif ($waiting | length) == 0 then "LAG a production request is pending but no job has status waiting"
         elif ($waiting | length) > 1 then "STOP (2) \($waiting | length) jobs are waiting; exactly one is expected"
-        elif ($names | index($waiting[0].name)) == null then "STOP (2) the waiting job is not one of the 4 apply jobs: \($waiting[0].name)"
+        elif ($names | index($waiting[0].name)) == null then "STOP (2) the waiting job is not one of the \($names | length) apply jobs: \($waiting[0].name)"
         elif ($c.done_jobs | index($waiting[0].id)) != null then "STOP (2) a second request for \($waiting[0].name)"
         elif ($new | length) == 0 then "LAG no new production deployment of the merge commit listed yet"
         elif ($new | length) > 1 then "STOP (2) \($new | length) new production deployments of the merge commit; exactly one is expected"
@@ -180,7 +194,7 @@ da_c1(){ # RUN ATTEMPT JOB: 0 C1_WAITING_CONFIRMED for that job, 1 C1_STOP (or a
       *) echo "  C1 probe ended with exit $rc and no verdict token: OPEN"; return 2;; esac; done
   return 2; }
 
-# ---- the job after an approval: compare success, apply skipped
+# ---- the job after an approval: compare success, apply skipped (compare-only) or apply success (apply)
 da_job_done(){ # RUN ATTEMPT JOB
   local t=0 j s
   while :; do j=$(gh_jobs "$1" "$2" 2> /dev/null | jq -c --argjson i "$3" '.jobs[] | select(.id == $i)') || j=""
@@ -189,7 +203,31 @@ da_job_done(){ # RUN ATTEMPT JOB
     sleep "${WP6_SB_POLL:-15}"; t=$((t + ${WP6_SB_POLL:-15})); done
   s=$(jq -r '[(.conclusion // "none"), ([.steps[]? | select(.name == "Plan on main and compare with the reviewed plan")] | if length == 1 then .[0].conclusion // "none" else "count=\(length)" end), ([.steps[]? | select(.name == "Apply the compared plan")] | if length == 1 then .[0].conclusion // "none" else "count=\(length)" end)] | join(" ")' <<<"$j")
   echo "  job $3: job/compare/apply = $s"
-  [ "$s" = "success success skipped" ]; }
+  if [ "$DA_MODE" = apply ]; then [ "$s" = "success success success" ]; else [ "$s" = "success success skipped" ]; fi; }
+
+# ---- apply mode: after the one verified job, the completed run (pure decision + bounded read)
+da_final_decide(){ # SNAPSHOT-JSON CONTEXT-JSON(job, dep, merge, attempt, reviewer): VERIFIED | WAIT | STOP <reason>
+  jq -nr --argjson s "$1" --argjson c "$2" '
+    [$s.jobs[]? | select(.name | startswith("apply"))] as $ap
+    | [$s.jobs[]? | select((.name | startswith("apply")) | not) | select(.status != "completed" or (.conclusion | IN("success", "skipped") | not))] as $oth
+    | if ($s.run.event == "push" and $s.run.head_sha == $c.merge and $s.run.run_attempt == $c.attempt | not) then "STOP final read: not the authorized merge push run"
+      elif ($ap | length) != 1 or $ap[0].id != $c.job then "STOP final read: apply jobs in the run are not exactly the verified job \($c.job): \($ap | map("\(.name) (job \(.id), \(.status)/\(.conclusion // "none"))") | join("; "))"
+      elif ($s.pending | length) > 0 then "STOP final read: a deployment request is still pending"
+      elif [$s.deps[]? | select(.id != $c.dep)] | length > 0 then "STOP final read: another production deployment of the merge commit exists"
+      elif ($s.reviews | length) != 1 or ([$s.reviews[] | select(.state != "approved" or .user.login != $c.reviewer or .user.type != "User")] | length) > 0 then "STOP final read: review history is not exactly the one approval by \($c.reviewer)"
+      elif $s.run.status != "completed" then "WAIT"
+      elif ($ap[0].status != "completed") or ($ap[0].conclusion != "success") then "STOP final read: \($ap[0].name) ended \($ap[0].status)/\($ap[0].conclusion // "none")"
+      elif ($oth | length) > 0 then "STOP final read: job(s) not successful: \($oth | map("\(.name) \(.status)/\(.conclusion // "none")") | join("; "))"
+      else "VERIFIED" end' 2> /dev/null || echo "STOP final read input unreadable"; }
+da_final(){ # JOB DEP: 0 verified, 1 stop, 2 open (unreadable or not completed within WP6_SB_JOB_WAIT)
+  local t=0 s c v
+  c=$(jq -nc --argjson j "$1" --argjson d "$2" --arg m "$MERGE_" --argjson a "$ATT_" --arg rv "$DA_REVIEWER" '{job: $j, dep: $d, merge: $m, attempt: $a, reviewer: $rv}')
+  while :; do s=$(da_snapshot "$RUN_" "$ATT_" "$MERGE_") || { da_say "  final read: snapshot unreadable (OPEN)"; return 2; }
+    v=$(da_final_decide "$s" "$c")
+    case "$v" in VERIFIED) da_say "  final read: run completed, the only apply job is job $1 (success), every other job success or skipped, one approval"; return 0;;
+      WAIT) ;; *) da_keep "final-snapshot.json" "$s"; da_stop "$RUN_" "${v#STOP }"; return 1;; esac
+    [ "$t" -ge "${WP6_SB_JOB_WAIT:-2400}" ] && { da_say "  final read: run not completed after $t s (OPEN)"; return 2; }
+    sleep "${WP6_SB_POLL:-15}"; t=$((t + ${WP6_SB_POLL:-15})); done; }
 
 # ---- the loop
 da_step(){ # CONTEXT: read one snapshot and decide; sets DA_V (verdict) and DA_S (snapshot); exit 2 when unreadable
@@ -203,10 +241,11 @@ da_approvals(){ # RUN MERGE: AC11 for the 4 apply jobs; exit 0 all verified, 1 s
 da_loop(){
   local n=0 t lag jid dep wn dj="" dd="" pt q c
   DA_N=0
+  da_params || return 2
   [ -n "${DA_REVIEWER:-}" ] || { echo "DA_REVIEWER unset: nothing presented (OPEN)"; return 2; }
   ATT_=$(gh_run_attempt "$RUN_") || { echo "attempt of run $RUN_ unreadable: nothing presented (OPEN)"; return 2; }
   echo "attempt=$ATT_ (run $RUN_, pinned at read time)"
-  while [ "$n" -lt 4 ]; do
+  while [ "$n" -lt "$DA_COUNT" ]; do
     t=0; lag=0
     while :; do   # wait for the next request
       c=$(da_ctx wait "$RUN_" "$MERGE_" "$ATT_" "$n" "$dj" "$dd")
@@ -216,10 +255,14 @@ da_loop(){
         REQUEST\ *) break;;
         LAG\ *) lag=$((lag + 1)); [ "$lag" -lt "${DA_LAG_MAX:-4}" ] || { da_keep "stop-snapshot.json" "$DA_S"; da_stop "$RUN_" "inconsistent for $lag reads: ${DA_V#LAG }"; return 1; };;
         *) da_keep "stop-snapshot.json" "$DA_S"; da_stop "$RUN_" "${DA_V#STOP }"; return 1;; esac
-      [ "$t" -ge "${WP6_SB_APPROVAL_WAIT:-7200}" ] && { echo "no deployment request after $t s ($n of 4 handled): OPEN"; return 2; }
+      [ "$t" -ge "${WP6_SB_APPROVAL_WAIT:-7200}" ] && { echo "no deployment request after $t s ($n of $DA_COUNT handled): OPEN"; return 2; }
       sleep "${WP6_SB_POLL:-15}"; t=$((t + ${WP6_SB_POLL:-15})); done
     read -r _ jid dep wn <<<"$DA_V"
-    da_say "DEPLOYMENT REQUEST $((n + 1)) of 4: $wn (job $jid, deployment $dep)" \
+    if [ "$DA_MODE" = apply ]; then   # the run's actual CI selection: no apply job outside the authorized set, before anything is shown
+      q=$(jq -r --argjson names "$DA_APPLY" '[.jobs[]? | select((.name | startswith("apply")) and ((.name as $x | $names | index($x)) == null)) | "\(.name) (\(.status))"] | join("; ")' <<<"$DA_S")
+      [ -z "$q" ] || { da_keep "stop-snapshot.json" "$DA_S"; da_stop "$RUN_" "the run holds apply job(s) outside the authorized set: $q"; return 1; }
+    fi
+    da_say "DEPLOYMENT REQUEST $((n + 1)) of $DA_COUNT: $wn (job $jid, deployment $dep)" \
       "  run $RUN_, event push, head = merge commit $MERGE_, attempt $ATT_, environment production (verified just now)" \
       "  review history: $n entries, all approved by $DA_REVIEWER (type User) for the $n verified requests" \
       "  C1: running the independent read-only probe for job $jid before anything is shown for approval"
@@ -229,7 +272,9 @@ da_loop(){
     c=$(da_ctx wait "$RUN_" "$MERGE_" "$ATT_" "$n" "$dj" "$dd")   # nothing may have changed while C1 ran
     da_step "$c" || { da_stop "$RUN_" "snapshot of run $RUN_ unreadable"; return 1; }
     [ "$DA_V" = "REQUEST $jid $dep $wn" ] || { da_keep "stop-snapshot.json" "$DA_S"; da_stop "$RUN_" "the request changed while C1 ran: ${DA_V}"; return 1; }
-    da_say "  C1_WAITING_CONFIRMED for job $jid; expected: compare only (the PR plans were \"No changes\")." \
+    if [ "$DA_MODE" = apply ]; then da_say "  C1_WAITING_CONFIRMED for job $jid; expected: a REAL APPLY of the plan reviewed on the merged PR (this job changes Azure)."
+    else da_say "  C1_WAITING_CONFIRMED for job $jid; expected: compare only (the PR plans were \"No changes\")."; fi
+    da_say \
       "  OWNER ACTION: in GitHub (https://github.com/$(_gh_repo)/actions/runs/$RUN_) approve ONLY \"$wn\". Reject anything else."
     pt=$(gh_server_epoch) || { da_stop "$RUN_" "GitHub time unreadable after the presentation; do not approve $wn"; return 1; }
     da_say "  presented at GitHub time $pt; waiting up to ${WP6_SB_DECISION_WAIT:-3600} s for your decision; this script approves nothing."
@@ -242,12 +287,19 @@ da_loop(){
         APPROVED\ *) break;;
         LAG\ *) lag=$((lag + 1)); [ "$lag" -lt "${DA_LAG_MAX:-4}" ] || { da_keep "stop-snapshot.json" "$DA_S"; da_stop "$RUN_" "inconsistent for $lag reads: ${DA_V#LAG }"; return 1; };;
         *) da_keep "stop-snapshot.json" "$DA_S"; da_stop "$RUN_" "${DA_V#STOP }"; return 1;; esac
-      [ "$t" -ge "${WP6_SB_DECISION_WAIT:-3600}" ] && { da_say "no decision on $wn after $t s ($n of 4 verified): nothing approved by this script; OPEN"; return 2; }
+      [ "$t" -ge "${WP6_SB_DECISION_WAIT:-3600}" ] && { da_say "no decision on $wn after $t s ($n of $DA_COUNT verified): nothing approved by this script; OPEN"; return 2; }
       sleep "${WP6_SB_POLL:-15}"; t=$((t + ${WP6_SB_POLL:-15})); done
     q=${DA_V##* }
     da_say "  $wn approved by $DA_REVIEWER (type User) after presentation (queued at $q >= presented $pt); request left pending; checking compare and apply"
-    da_job_done "$RUN_" "$ATT_" "$jid" || { da_stop "$RUN_" "(5)/(6) $wn did not end with compare success and apply skipped"; return 1; }
+    if [ "$DA_MODE" = apply ]; then
+      da_job_done "$RUN_" "$ATT_" "$jid" || { da_stop "$RUN_" "(5)/(6) $wn did not end with compare success and apply success"; return 1; }
+    else da_job_done "$RUN_" "$ATT_" "$jid" || { da_stop "$RUN_" "(5)/(6) $wn did not end with compare success and apply skipped"; return 1; }; fi
     n=$((n + 1)); DA_N=$n; dj="$dj $jid"; dd="$dd $dep"
-    da_say "verified $n of 4: $wn approved by the owner after C1 and presentation, compare success, apply step skipped"; done
+    if [ "$DA_MODE" = apply ]; then da_say "verified $n of $DA_COUNT: $wn approved by the owner after C1 and presentation, compare success, apply step success"
+    else da_say "verified $n of 4: $wn approved by the owner after C1 and presentation, compare success, apply step skipped"; fi; done
+  if [ "$DA_MODE" = apply ]; then
+    da_final "$jid" "$dep" || return $?
+    echo "AC11: 1 of 1 deployment request observed by C1, presented, approved once by $DA_REVIEWER (type User) after presentation"
+    echo "compare success and apply success; final read of the completed run verified"; return 0; fi
   echo "AC11: 4 of 4 deployment requests observed by C1, presented one at a time, each approved once by $DA_REVIEWER (type User) after presentation"
   echo "every compare success and every apply step skipped"; }
