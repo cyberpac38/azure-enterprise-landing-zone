@@ -1,0 +1,111 @@
+{
+  "name": "nsg-workload-online-prod-eus2-001",
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/networkSecurityGroups/nsg-workload-online-prod-eus2-001",
+  "etag": "W/\"00000000-0000-0000-0000-000000000000\"",
+  "type": "Microsoft.Network/networkSecurityGroups",
+  "location": "eastus2",
+  "tags": {
+    "owner": "cyber38",
+    "environment": "prod",
+    "workload": "lz-online",
+    "cost-center": "lab",
+    "managed-by": "terraform",
+    "repository": "cyberpac38/azure-enterprise-landing-zone"
+  },
+  "properties": {
+    "provisioningState": "Succeeded",
+    "resourceGuid": "00000000-0000-0000-0000-000000000000",
+    "securityRules": [],
+    "defaultSecurityRules": [
+      {
+        "name": "AllowVnetInBound",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/networkSecurityGroups/nsg-workload-online-prod-eus2-001/defaultSecurityRules/AllowVnetInBound",
+        "type": "Microsoft.Network/networkSecurityGroups/defaultSecurityRules",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "protocol": "*",
+          "sourcePortRange": "*",
+          "destinationPortRange": "*",
+          "access": "Allow",
+          "priority": 65000,
+          "direction": "Inbound"
+        }
+      },
+      {
+        "name": "AllowAzureLoadBalancerInBound",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/networkSecurityGroups/nsg-workload-online-prod-eus2-001/defaultSecurityRules/AllowAzureLoadBalancerInBound",
+        "type": "Microsoft.Network/networkSecurityGroups/defaultSecurityRules",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "protocol": "*",
+          "sourcePortRange": "*",
+          "destinationPortRange": "*",
+          "access": "Allow",
+          "priority": 65001,
+          "direction": "Inbound"
+        }
+      },
+      {
+        "name": "DenyAllInBound",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/networkSecurityGroups/nsg-workload-online-prod-eus2-001/defaultSecurityRules/DenyAllInBound",
+        "type": "Microsoft.Network/networkSecurityGroups/defaultSecurityRules",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "protocol": "*",
+          "sourcePortRange": "*",
+          "destinationPortRange": "*",
+          "access": "Deny",
+          "priority": 65500,
+          "direction": "Inbound"
+        }
+      },
+      {
+        "name": "AllowVnetOutBound",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/networkSecurityGroups/nsg-workload-online-prod-eus2-001/defaultSecurityRules/AllowVnetOutBound",
+        "type": "Microsoft.Network/networkSecurityGroups/defaultSecurityRules",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "protocol": "*",
+          "sourcePortRange": "*",
+          "destinationPortRange": "*",
+          "access": "Allow",
+          "priority": 65000,
+          "direction": "Outbound"
+        }
+      },
+      {
+        "name": "AllowInternetOutBound",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/networkSecurityGroups/nsg-workload-online-prod-eus2-001/defaultSecurityRules/AllowInternetOutBound",
+        "type": "Microsoft.Network/networkSecurityGroups/defaultSecurityRules",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "protocol": "*",
+          "sourcePortRange": "*",
+          "destinationPortRange": "*",
+          "access": "Allow",
+          "priority": 65001,
+          "direction": "Outbound"
+        }
+      },
+      {
+        "name": "DenyAllOutBound",
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/networkSecurityGroups/nsg-workload-online-prod-eus2-001/defaultSecurityRules/DenyAllOutBound",
+        "type": "Microsoft.Network/networkSecurityGroups/defaultSecurityRules",
+        "properties": {
+          "provisioningState": "Succeeded",
+          "protocol": "*",
+          "sourcePortRange": "*",
+          "destinationPortRange": "*",
+          "access": "Deny",
+          "priority": 65500,
+          "direction": "Outbound"
+        }
+      }
+    ],
+    "subnets": [
+      {
+        "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/virtualNetworks/vnet-spoke-online-prod-eus2-001/subnets/snet-workload-online-prod-eus2-001"
+      }
+    ]
+  }
+}

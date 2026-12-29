@@ -27,6 +27,10 @@ az(){ local k
     "resource list --subscription "*) [ -f "$T/resources" ] && cat "$T/resources" || return 1;;
     "rest --method get --url "*Consumption/budgets*) [ -f "$T/budgets" ] && cat "$T/budgets" || return 1;;
     "rest --method get --url "*diagnosticSettings*) [ -f "$T/diag" ] && cat "$T/diag" || return 1;;
+    "rest --method get --url "*/flowLogs\?*) [ -f "$T/flowlogs" ] && cat "$T/flowlogs" || return 1;;
+    "rest --method get --url "*/virtualNetworks/*) [ -f "$T/vnet" ] && cat "$T/vnet" || return 1;;
+    "rest --method get --url "*/networkSecurityGroups/*) [ -f "$T/nsg" ] && cat "$T/nsg" || return 1;;
+    "rest --method get --url "*/storageAccounts/*) [ -f "$T/sa" ] && cat "$T/sa" || return 1;;
     "rest --method get --url "*securityContacts*) [ -f "$T/contacts" ] && cat "$T/contacts" || return 1;;
     "rest --method get --url /providers/Microsoft.Billing/billingAccounts?"*) [ -f "$T/bacct" ] && cat "$T/bacct" || return 1;;
     "rest --method post --url /providers/Microsoft.Billing/billingAccounts/"*CostManagement/query*)
@@ -127,5 +131,66 @@ rm -f "$T/costerr"
 reset; echo '{"value":[{"name":"A","properties":{"agreementType":"MicrosoftCustomerAgreement"}},{"name":"B","properties":{"agreementType":"MicrosoftCustomerAgreement"}}]}' > "$T/bacct"
 eq "billing MTD: two MCA accounts -> cause no-mca-account" "$(lz_billing_mtd 2>&1 >/dev/null)" "lz_billing_mtd: no-mca-account"
 
-[ $bad = 0 ] && echo "PASS  az-lookups self-test: $n cases (parent, management-group parent, elevation, subscription by name, Terraform variables, error blocks, inventory, tags, budgets, diagnostic settings, security contacts, billing cost), each unreadable path gives unreadable or non-zero" \
+# ---- WP6 Step 7a helpers (fixtures: scripts/tests/fixtures/wp6-step7a, Azure REST response shapes) ----
+FX=scripts/tests/fixtures/wp6-step7a
+# lz_num_eq (F-059: Azure returns the budget amount as 10.0; the Step 7a-0 preflight compared it as the text "10")
+lz_num_eq 10 10.0; eq "num eq: 10 = 10.0" "$?" 0
+lz_num_eq 10.00 10; eq "num eq: 10.00 = 10" "$?" 0
+lz_num_eq 10.5 10; eq "num eq: 10.5 != 10 -> 1 (FAIL)" "$?" 1
+lz_num_eq 10x 10; eq "num eq: malformed 10x -> 2 (OPEN, never equal)" "$?" 2
+lz_num_eq "" 10; eq "num eq: missing -> 2 (OPEN, never a match)" "$?" 2
+lz_num_eq "1e1" 10; eq "num eq: exponent form not accepted -> 2" "$?" 2
+reset; echo '{"value":[{"name":"budget-lz-online-prod-001","properties":{"amount":10.0,"timeGrain":"Monthly","notifications":{"a":{"contactRoles":["Owner"]},"b":{"contactRoles":["Owner"]},"c":{"contactRoles":["Owner"]},"d":{"contactRoles":["Owner"]}}}}]}' > "$T/budgets"
+b10=$(lz_budgets $S); eq "budgets: Azure's 10.0 is passed through as read" "$b10" "budget-lz-online-prod-001|10.0|Monthly|4|Owner|0"
+lz_num_eq "$(cut -d'|' -f2 <<<"$b10")" 10; eq "budgets: Azure's 10.0 equals the US\$10 budget numerically (F-059 regression)" "$?" 0
+# lz_spoke_state
+SP="rg-network-online-prod-eus2-001 vnet-spoke-online-prod-eus2-001 nsg-workload-online-prod-eus2-001 stflowonlineeus2001"
+reset; cp $FX/vnet.json "$T/vnet"; cp $FX/nsg.json "$T/nsg"; cp $FX/storage.json "$T/sa"
+# shellcheck disable=SC2086  # SP is four words on purpose
+eq "spoke: the reviewed spoke, names only" "$(lz_spoke_state $S $SP | paste -sd' ')" "vnet|10.101.0.0/24|peerings=0|subnets=1 subnet|snet-workload-online-prod-eus2-001|10.101.0.0/26|nsg=nsg-workload-online-prod-eus2-001|default-outbound=false nsg|nsg-workload-online-prod-eus2-001|custom-rules=0 account|StorageV2|Standard_LRS|shared-key=false|https-only=true|tls=TLS1_2|blob-public=false|cross-tenant=false|firewall=Deny|bypass=AzureServices|ip-rules=0|vnet-rules=0"
+# shellcheck disable=SC2086
+eq "spoke: no identifier printed" "$(lz_spoke_state $S $SP | grep -c '/subscriptions/\|00000000-')" 0
+jq 'del(.properties.allowSharedKeyAccess)' $FX/storage.json > "$T/sa"
+# shellcheck disable=SC2086
+eq "spoke: allowSharedKeyAccess absent -> unset (= enabled), never false" "$(lz_spoke_state $S $SP | grep '^account' | cut -d'|' -f4)" "shared-key=unset"
+jq '.properties.networkAcls.defaultAction = "Allow"' $FX/storage.json > "$T/sa"
+# shellcheck disable=SC2086
+eq "spoke: firewall default Allow is seen" "$(lz_spoke_state $S $SP | grep -o 'firewall=[A-Za-z]*')" "firewall=Allow"
+jq '.properties.networkAcls.ipRules = [{"value":"203.0.113.10","action":"Allow"}] | .properties.networkAcls.virtualNetworkRules = [{"id":"x","action":"Allow"}]' $FX/storage.json > "$T/sa"
+# shellcheck disable=SC2086
+eq "spoke: IP and VNet firewall rules are counted" "$(lz_spoke_state $S $SP | grep -oE '(ip|vnet)-rules=[0-9]+' | paste -sd' ')" "ip-rules=1 vnet-rules=1"
+jq 'del(.properties.networkAcls)' $FX/storage.json > "$T/sa"
+# shellcheck disable=SC2086
+eq "spoke: no networkAcls -> firewall=unset (never Deny)" "$(lz_spoke_state $S $SP | grep -o 'firewall=[A-Za-z]*')" "firewall=unset"
+cp $FX/storage.json "$T/sa"; jq '.properties.securityRules = [{"name":"allow-x","properties":{"access":"Allow","direction":"Inbound","priority":100}}]' $FX/nsg.json > "$T/nsg"
+# shellcheck disable=SC2086
+eq "spoke: one custom rule counted; the 6 default rules never" "$(lz_spoke_state $S $SP | grep '^nsg')" "nsg|nsg-workload-online-prod-eus2-001|custom-rules=1"
+cp $FX/nsg.json "$T/nsg"; jq '.properties.virtualNetworkPeerings = [{"name":"to-hub"}]' $FX/vnet.json > "$T/vnet"
+# shellcheck disable=SC2086
+eq "spoke: a peering is counted" "$(lz_spoke_state $S $SP | grep -o 'peerings=[0-9]*')" "peerings=1"
+jq 'del(.properties.subnets[0].properties.networkSecurityGroup)' $FX/vnet.json > "$T/vnet"
+# shellcheck disable=SC2086
+eq "spoke: subnet without NSG -> nsg=none" "$(lz_spoke_state $S $SP | grep -o 'nsg=[^|]*' | head -1)" "nsg=none"
+cp $FX/vnet.json "$T/vnet"; rm -f "$T/sa"
+# shellcheck disable=SC2086
+lz_spoke_state $S $SP > /dev/null; eq "spoke: storage unreadable -> non-zero (never a partial answer)" "$?" 1
+# lz_flow_logs
+FW="NetworkWatcherRG NetworkWatcher_eastus2"; S2=00000000-0000-0000-0000-000000000002
+reset; cp $FX/flowlogs.json "$T/flowlogs"
+# shellcheck disable=SC2086
+eq "flow logs: the reviewed flow log (empty flowAnalyticsConfiguration = no traffic analytics)" "$(lz_flow_logs $S2 $FW)" "fl-vnet-spoke-online-prod-eus2-001|enabled=true|version=2|retention=true/7|traffic-analytics=false|target=virtualnetworks/vnet-spoke-online-prod-eus2-001|target-same-sub=true|storage=stflowonlineeus2001|storage-same-sub=true"
+jq '.value[0].properties.flowAnalyticsConfiguration = {"networkWatcherFlowAnalyticsConfiguration":{"enabled":true,"trafficAnalyticsInterval":60}}' $FX/flowlogs.json > "$T/flowlogs"
+# shellcheck disable=SC2086
+eq "flow logs: traffic analytics on is seen" "$(lz_flow_logs $S2 $FW | grep -o 'traffic-analytics=[a-z]*')" "traffic-analytics=true"
+jq '.value[0].properties.storageId |= sub("00000000-0000-0000-0000-000000000002";"00000000-0000-0000-0000-000000000009")' $FX/flowlogs.json > "$T/flowlogs"
+# shellcheck disable=SC2086
+eq "flow logs: storage in another subscription is seen" "$(lz_flow_logs $S2 $FW | grep -o 'storage-same-sub=[a-z]*')" "storage-same-sub=false"
+echo '{"value":[]}' > "$T/flowlogs"
+# shellcheck disable=SC2086
+eq "flow logs: none -> nothing, return 0" "$(lz_flow_logs $S2 $FW; echo "rc=$?")" "rc=0"
+rm -f "$T/flowlogs"
+# shellcheck disable=SC2086
+lz_flow_logs $S2 $FW > /dev/null; eq "flow logs: unreadable -> non-zero" "$?" 1
+
+[ $bad = 0 ] && echo "PASS  az-lookups self-test: $n cases (parent, management-group parent, elevation, subscription by name, Terraform variables, error blocks, inventory, tags, budgets, diagnostic settings, security contacts, billing cost, numeric amount, spoke, flow logs), each unreadable path gives unreadable or non-zero" \
   || { echo "FAIL  az-lookups self-test"; exit 1; }

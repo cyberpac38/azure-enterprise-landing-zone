@@ -1,0 +1,35 @@
+{
+  "value": [
+    {
+      "name": "fl-vnet-spoke-online-prod-eus2-001",
+      "type": "Microsoft.Network/networkWatchers/FlowLogs",
+      "etag": "W/\"00000000-0000-0000-0000-000000000000\"",
+      "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/NetworkWatcherRG/providers/Microsoft.Network/networkWatchers/NetworkWatcher_eastus2/FlowLogs/fl-vnet-spoke-online-prod-eus2-001",
+      "location": "eastus2",
+      "tags": {
+        "owner": "cyber38",
+        "environment": "prod",
+        "workload": "lz-online",
+        "cost-center": "lab",
+        "managed-by": "terraform",
+        "repository": "cyberpac38/azure-enterprise-landing-zone"
+      },
+      "properties": {
+        "format": {
+          "type": "JSON",
+          "version": 2
+        },
+        "enabled": true,
+        "flowAnalyticsConfiguration": {},
+        "provisioningState": "Succeeded",
+        "retentionPolicy": {
+          "days": 7,
+          "enabled": true
+        },
+        "storageId": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Storage/storageAccounts/stflowonlineeus2001",
+        "targetResourceGuid": "00000000-0000-0000-0000-000000000000",
+        "targetResourceId": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/virtualNetworks/vnet-spoke-online-prod-eus2-001"
+      }
+    }
+  ]
+}

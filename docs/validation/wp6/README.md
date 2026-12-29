@@ -429,3 +429,72 @@ Subsequent read-only evidence on clean `main` = `origin/main` = `e45a3beda561337
 lines, 0 FAIL or OPEN lines, P9, P15c, P16 and P25c PASS (`M6_RECHECK_PASS`). An earlier attempt,
 `m6-recheck-20261223T180053Z-1365926.out`, was interrupted by the owner (Ctrl-C) and is kept as OPEN (incomplete). The
 owner accepted the subsequent evidence as satisfying the M6 question for Stage B; it closes nothing else.
+
+### AC11 merge result and Stage B acceptance (2026-12-28)
+
+PR #47 (head `15faa9c`, CI run 52294278697, `STAGEB_AC11_PR_DONE`) was merged as `78a2827`. Push run 52303632488: AC11 M3
+**PASS** live (owner acceptance 2026-12-28T14:18Z): 4 of 4 requests C1-confirmed, each approved by `cyberpac38` after its
+OWNER ACTION line, compare success, apply skipped; M1, M2, M4, M5 and NC2 PASS. M6 was OPEN (P27 throttled, F-053 class),
+so the token is **`STAGEB_AC11_MERGE_OPEN`** and stays so. The owner accepted (2026-12-28T15:39Z) a subsequent-evidence
+disposition, **not a retroactive M6 PASS**: read-only platform-validate on clean `main` = `78a2827`, exit 0, 52 PASS
+(`~/lz-evidence/wp6-assure-b-ac11/m6-recheck-20261228T142512Z-1608449.out`), recorded in the read-only file
+`m6-disposition-20261228.txt` (sha256 `9dbdfe69349525c769a1a70840f31309f6f01b1094d2ffbd7b05cf3a730edd24`; its line
+"Owner decision: accepted 2026-12-28T15:39:09Z" is a literal the assistant copied from the message time, not a machine
+capture). `STAGEB_VERIFY_DONE` (BV1-BV5, fresh clone at `78a2827`, 2026-12-28T16:14Z). The owner accepted Stage B
+complete on 2026-12-28T17:44Z. The M3 FAILED results of runs 51073092619 and 51146457494 and the r4 M6 OPEN are unchanged.
+
+## Step 7a: the spoke and its VNet flow log (S7a-1 A, S7a-2 A; ADR-0005 Amendment 1)
+
+Stack 40 adds 5 Terraform resources in subscription 2 (the subnet is inline on the VNet, so the plan's 6 objects are 5
+creates): `rg-network-online-prod-eus2-001`, `nsg-workload-online-prod-eus2-001` (no custom rules),
+`vnet-spoke-online-prod-eus2-001` `10.101.0.0/24` with `snet-workload-online-prod-eus2-001` `10.101.0.0/26` (NSG at
+creation, no default outbound access, no peering), `stflowonlineeus2001` (shared key **disabled**, S7a-1 A: initial
+setting, not final; storage firewall default Deny with only the trusted Azure services bypass, 0 IP and 0 VNet rules,
+owner decision 2026-12-29T14:23Z) and `fl-vnet-spoke-online-prod-eus2-001` on `NetworkWatcher_eastus2` (version 2, 7 days, no traffic
+analytics, S7a-2 A provisional). `platform-validate.sh` P28 checks the deployed spoke; the inventory gains 4 rg/res rows
+and one `flowlog` row (P25 leaves flow logs to P28, which reads the watcher's flow-log list, so P25 does not depend on
+whether ARM lists the child resource). Limit: VNet flow logs record VM/VMSS NIC traffic; the proof that the flow log
+writes to the shared-key-disabled account is a **Step 8** acceptance requirement.
+
+**Storage firewall.** Microsoft documents flow logs to a storage account behind its firewall when "Allow Azure services
+on the trusted services list" is set (Network Watcher FAQ). The bypass is broader than Network Watcher alone: every
+service on the trusted list can reach the account's endpoint, and each still needs Entra ID authorization because shared
+key is disabled. No IP or VNet rule is set; `public_network_access` stays "Enabled" only because the "selected networks"
+mode needs it. azurerm 5.15.0 manages the account through Resource Manager only (no data-plane call), so the firewall
+does not affect the CI plan or apply. Step 8 must still show flow-log writes succeeding without shared key; if they fail,
+the firewall and the authentication path are the two candidate causes and must be told apart before any change.
+
+**Real apply approval.** The merge raises one production request, `apply (40-landing-zones)`, which applies (not
+compare-only). `scripts/steps/wp6-step7a.sh` runs the unchanged Stage B sequence through `scripts/lib/deploy-approval.sh`
+with `DA_APPLY_JOBS='["apply (40-landing-zones)"]'` and `DA_EXPECT=apply`: the run's actual CI selection is checked first
+(any other apply job stops before anything is shown), C1 confirms the job, OWNER ACTION names a REAL APPLY, the owner
+approves in GitHub (the script approves nothing), then compare success and apply success, then a final read of the
+completed run. Before any push and again before the merge, `scripts/ci-changed-stacks.sh` must select exactly
+`["40-landing-zones"]`.
+
+**After an apply, nothing is rolled back automatically.** Once the apply job has been approved, any stop is reported as
+"Azure may have changed": a git revert is not a rollback, merge mode is never re-run, and recovery needs (1) the stack 40
+Terraform state inspected, (2) the deployed resources in subscription 2 inspected, and (3) a recovery plan reviewed and
+separately approved by the owner.
+
+### F-060: an early approval can start the one real apply (owner acceptance 2026-12-29T14:23Z)
+
+The F-056 residual (the environment's reviewer can click Approve before OWNER ACTION; detected, never prevented) was
+carried by the Stage B acceptance of 2026-12-28T17:44Z in a compare-only context, where every apply step was skipped.
+That acceptance did not address a real apply. On 2026-12-29T14:23Z the owner explicitly accepted, for the bounded Step 7a
+implementation, that an approval clicked before OWNER ACTION may start the one reviewed production apply before the
+SECURITY STOP detects it: acceptance of a known limitation, not proof that early approval is prevented. Boundary: one
+authorized apply job, `apply (40-landing-zones)`; the reviewed five-create plan (the job's compare step applies nothing
+else); no additional apply jobs (CI selection checked before push and before merge). M3 is a **detection** control
+(SECURITY STOP, UNAUTHORIZED-AFTER-STOP, the "Azure may have changed" notice), not prevention. F-060 stays open as an
+accepted risk after F-056 closes: review 2027-02-22; WP7 evaluates stronger prevention. Any other step or stack that
+applies needs its own acceptance.
+
+### F-058: single Owner on subscription 2 (Step 7a-0 B9, owner decision 2026-12-28)
+
+Subscription 2 has exactly one Owner, the owner's account (Defender assessment "There should be more than one owner
+assigned to subscriptions" Unhealthy since 2026-12-18). OPEN governed risk, not accepted: P25 keeps the Owner set exact
+(no silent growth); WP7 must show a second Owner or break-glass account, or a tested recovery procedure. Global
+Administrator elevation (F-048) is a candidate recovery path only, not assumed to work. The 5 guest and blocked-account
+audit findings stay non-compliant audit findings: no matching assignment was found and Defender returned no assessment
+(absent, not healthy).

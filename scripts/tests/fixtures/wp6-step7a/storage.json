@@ -1,0 +1,65 @@
+{
+  "sku": {
+    "name": "Standard_LRS",
+    "tier": "Standard"
+  },
+  "kind": "StorageV2",
+  "id": "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Storage/storageAccounts/stflowonlineeus2001",
+  "name": "stflowonlineeus2001",
+  "type": "Microsoft.Storage/storageAccounts",
+  "location": "eastus2",
+  "tags": {
+    "owner": "cyber38",
+    "environment": "prod",
+    "workload": "lz-online",
+    "cost-center": "lab",
+    "managed-by": "terraform",
+    "repository": "cyberpac38/azure-enterprise-landing-zone"
+  },
+  "properties": {
+    "dnsEndpointType": "Standard",
+    "defaultToOAuthAuthentication": true,
+    "publicNetworkAccess": "Enabled",
+    "keyCreationTime": {
+      "key1": "2027-01-04T15:00:00.0000000Z",
+      "key2": "2027-01-04T15:00:00.0000000Z"
+    },
+    "allowCrossTenantReplication": false,
+    "privateEndpointConnections": [],
+    "minimumTlsVersion": "TLS1_2",
+    "allowBlobPublicAccess": false,
+    "allowSharedKeyAccess": false,
+    "isLocalUserEnabled": false,
+    "networkAcls": {
+      "ipv6Rules": [],
+      "bypass": "AzureServices",
+      "virtualNetworkRules": [],
+      "ipRules": [],
+      "defaultAction": "Deny"
+    },
+    "supportsHttpsTrafficOnly": true,
+    "encryption": {
+      "requireInfrastructureEncryption": false,
+      "services": {
+        "file": {
+          "keyType": "Account",
+          "enabled": true
+        },
+        "blob": {
+          "keyType": "Account",
+          "enabled": true
+        }
+      },
+      "keySource": "Microsoft.Storage"
+    },
+    "accessTier": "Hot",
+    "provisioningState": "Succeeded",
+    "creationTime": "2027-01-04T15:00:00.0000000Z",
+    "primaryEndpoints": {
+      "blob": "https://stflowonlineeus2001.blob.core.windows.net/",
+      "dfs": "https://stflowonlineeus2001.dfs.core.windows.net/"
+    },
+    "primaryLocation": "eastus2",
+    "statusOfPrimary": "available"
+  }
+}
