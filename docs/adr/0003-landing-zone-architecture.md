@@ -161,3 +161,7 @@ Scoring is provisional: the reviewer authored the criteria, predicted B, and sco
 
 - **Management module (E1 table).** `Azure/avm-ptn-alz-management = 0.10.0` is not used. It requires azurerm `~> 4.35`, while this repository pins azurerm 5.15.0, and its defaults create Log Analytics solutions, data collection rules, an identity and usage telemetry that WP3 does not want. `stacks/10-management` uses native azurerm resources instead: a resource group, the Log Analytics workspace with a daily cap, and two diagnostic settings. `Azure/avm-ptn-alz = 0.23.0` is unaffected (it does not use the azurerm provider).
 - **DCRs and AMA identity (D6).** They are not created in WP3. They are created with the VM, AMA and change-tracking assignments that D6 already defers, in the phase that creates the first VM, with their own cost line.
+
+## Amendment 2 (WP6 Step 8, 2026-12-29, owner decision S8-3)
+
+- **DCRs, AMA and the VM assignments (D6, Amendment 1).** The first VM (WP6 Step 8, a deallocated flow-log proof VM) does not bring them. They stay deferred, provisionally, with a per-assignment record of justification, security consequence, cost and review in `docs/validation/wp6/README.md` (S8-3); the assignment baseline is unchanged.

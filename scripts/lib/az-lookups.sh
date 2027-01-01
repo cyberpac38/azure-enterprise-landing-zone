@@ -107,6 +107,30 @@ lz_sub_diag(){ local j
   j=$(lz_get "/subscriptions/$1/providers/Microsoft.Insights/diagnosticSettings?api-version=2021-05-01-preview") && jq -e '.value | type == "array"' <<<"$j" > /dev/null 2>&1 || return 1
   jq -r '.value[] | "\(.name)|\(.properties.workspaceId // "" | ascii_downcase)|\([.properties.logs[]? | select(.enabled) | .category] | sort | join(","))"' <<<"$j" | LC_ALL=C sort; }
 
+# lz_res_diag RESOURCE-ID: one line per diagnostic setting on a resource (WP6 Step 8: the flow-log account's blob
+# service): "name|<workspace ID, lower case>|logs=<enabled categories, sorted, comma>|metrics=<enabled categories>";
+# return 1 if unreadable. Callers compare the workspace ID, never print it.
+lz_res_diag(){ local j
+  j=$(lz_get "$1/providers/Microsoft.Insights/diagnosticSettings?api-version=2021-05-01-preview") && jq -e '.value | type == "array"' <<<"$j" > /dev/null 2>&1 || return 1
+  jq -r '.value[] | "\(.name)|\(.properties.workspaceId // "" | ascii_downcase)|logs=\([.properties.logs[]? | select(.enabled) | (.category // .categoryGroup)] | sort | join(","))|metrics=\([.properties.metrics[]? | select(.enabled) | .category] | sort | join(","))"' <<<"$j" | LC_ALL=C sort; }
+
+# lz_blob_writes WORKSPACE-CUSTOMER-ID ACCOUNT HOURS MAC: the account's StorageWrite rows in StorageBlobLogs of the last
+# HOURS hours (WP6 Step 8 proof), one line per group, sorted:
+#   "<hour, UTC>|<operation>|<status code>|<authentication type>|<container>|mac=<yes|no|none>|<count>"
+# mac=yes: the blob name's macAddress segment equals MAC (12 hex digits, upper case, no separators); none: the name has
+# no such segment. Then one line "rows=<total rows of the account in the window, all categories>" (the positive control:
+# 0 rows means the diagnostic setting delivered nothing, not "no writes"). Never prints the blob name, the URI, the
+# caller's object ID or any subscription ID. Bad arguments or an unreadable query return 1.
+lz_blob_writes(){ local w c j k
+  [[ "$2" =~ ^[a-z0-9]{3,24}$ ]] && [[ "$3" =~ ^[0-9]{1,3}$ ]] && [[ "$4" =~ ^[0-9A-F]{12}$ ]] || return 1
+  w="StorageBlobLogs | where TimeGenerated > ago($3h) | where AccountName =~ '$2'"
+  c=$(_lz_kql "$1" "$w | summarize rows = count()") && jq -e '.tables[0].rows[0][0] | type == "number"' <<<"$c" > /dev/null 2>&1 || return 1
+  k="$w | where Category == 'StorageWrite' | extend container = tostring(split(ObjectKey, '/')[2]), mac = toupper(extract('macAddress=([0-9A-Fa-f]{12})', 1, ObjectKey)) | extend m = iff(isempty(mac), 'none', iff(mac == '$4', 'yes', 'no')) | summarize n = count() by hour = tostring(bin(TimeGenerated, 1h)), OperationName, StatusCode = tostring(StatusCode), AuthenticationType, container, m"
+  j=$(_lz_kql "$1" "$k") && jq -e '.tables[0].rows | type == "array"' <<<"$j" > /dev/null 2>&1 || return 1
+  jq -r '.tables[0].rows[] | "\(.[0])|\(.[1])|\(.[2])|\(.[3])|\(.[4])|mac=\(.[5])|\(.[6])"' <<<"$j" | LC_ALL=C sort
+  jq -r '"rows=\(.tables[0].rows[0][0])"' <<<"$c"; }
+_lz_kql(){ lz_read az rest --method post --url "https://api.loganalytics.io/v1/workspaces/$1/query" --resource https://api.loganalytics.io --body "$(jq -nc --arg q "$2" '{query: $q}')" -o json; }
+
 # lz_sec_contacts SUB: number of Defender security contacts on the subscription; return 1 if unreadable.
 lz_sec_contacts(){ local j
   j=$(lz_get "/subscriptions/$1/providers/Microsoft.Security/securityContacts?api-version=2023-12-01-preview") && jq -e '.value | type == "array"' <<<"$j" > /dev/null 2>&1 || return 1

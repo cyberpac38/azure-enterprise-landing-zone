@@ -26,6 +26,8 @@ az(){ local k
     "group list --subscription "*) [ -f "$T/groups" ] && cat "$T/groups" || return 1;;
     "resource list --subscription "*) [ -f "$T/resources" ] && cat "$T/resources" || return 1;;
     "rest --method get --url "*Consumption/budgets*) [ -f "$T/budgets" ] && cat "$T/budgets" || return 1;;
+    "rest --method post --url https://api.loganalytics.io/"*"summarize rows = count()"*) [ -f "$T/lawc" ] && cat "$T/lawc" || return 1;;
+    "rest --method post --url https://api.loganalytics.io/"*) [ -f "$T/laww" ] && cat "$T/laww" || return 1;;
     "rest --method get --url "*diagnosticSettings*) [ -f "$T/diag" ] && cat "$T/diag" || return 1;;
     "rest --method get --url "*/flowLogs\?*) [ -f "$T/flowlogs" ] && cat "$T/flowlogs" || return 1;;
     "rest --method get --url "*/virtualNetworks/*) [ -f "$T/vnet" ] && cat "$T/vnet" || return 1;;
@@ -192,5 +194,25 @@ rm -f "$T/flowlogs"
 # shellcheck disable=SC2086
 lz_flow_logs $S2 $FW > /dev/null; eq "flow logs: unreadable -> non-zero" "$?" 1
 
-[ $bad = 0 ] && echo "PASS  az-lookups self-test: $n cases (parent, management-group parent, elevation, subscription by name, Terraform variables, error blocks, inventory, tags, budgets, diagnostic settings, security contacts, billing cost, numeric amount, spoke, flow logs), each unreadable path gives unreadable or non-zero" \
+# lz_res_diag (WP6 Step 8: the blob-service diagnostic setting)
+BS=/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Storage/storageAccounts/stflowonlineeus2001/blobServices/default
+reset; echo '{"value":[{"name":"diag-flowlog-writes-to-law-mgmt","properties":{"workspaceId":"/subscriptions/00000000-0000-0000-0000-000000000001/resourceGroups/RG-MGMT-PROD-EUS2-001/providers/Microsoft.OperationalInsights/workspaces/law-mgmt-prod-eus2-001","logs":[{"category":"StorageRead","enabled":false},{"category":"StorageWrite","enabled":true}],"metrics":[{"category":"Transaction","enabled":false}]}}]}' > "$T/diag"
+eq "resource diag: StorageWrite only, workspace lower case, metrics off" "$(lz_res_diag $BS | cut -d'|' -f1,3,4)" "diag-flowlog-writes-to-law-mgmt|logs=StorageWrite|metrics="
+eq "resource diag: workspace ID lower case for comparison" "$(lz_res_diag $BS | cut -d'|' -f2 | grep -c 'rg-mgmt-prod-eus2-001')" 1
+rm -f "$T/diag"; lz_res_diag $BS > /dev/null; eq "resource diag: unreadable -> non-zero" "$?" 1
+# lz_blob_writes (WP6 Step 8 proof; no blob name, URI, caller or subscription ID in the output)
+MAC=002248AABBCC; CIDX=11111111-2222-3333-4444-555555555555
+reset; echo '{"tables":[{"rows":[[42]]}]}' > "$T/lawc"
+echo '{"tables":[{"rows":[["2026-12-30T14:00:00Z","PutBlockList","201","OAuth","insights-logs-flowlogflowevent","yes",3],["2026-12-30T14:00:00Z","PutBlock","201","OAuth","insights-logs-flowlogflowevent","yes",6]]}]}' > "$T/laww"
+eq "blob writes: grouped rows and the positive control" "$(lz_blob_writes $CIDX stflowonlineeus2001 24 $MAC | paste -sd' ')" "2026-12-30T14:00:00Z|PutBlockList|201|OAuth|insights-logs-flowlogflowevent|mac=yes|3 2026-12-30T14:00:00Z|PutBlock|201|OAuth|insights-logs-flowlogflowevent|mac=yes|6 rows=42"
+eq "blob writes: the query names the account, the window and the MAC" "$(grep "ago(24h)" "$T/calls" | grep -F "AccountName =~ 'stflowonlineeus2001'" | grep -cF "mac == '$MAC'")|$(grep -c "ago(24h)" "$T/calls")" "1|2"
+echo '{"tables":[{"rows":[]}]}' > "$T/laww"; echo '{"tables":[{"rows":[[0]]}]}' > "$T/lawc"
+eq "blob writes: nothing delivered -> rows=0 only (positive control fails, never a PASS)" "$(lz_blob_writes $CIDX stflowonlineeus2001 24 $MAC)" "rows=0"
+rm -f "$T/laww"; lz_blob_writes $CIDX stflowonlineeus2001 24 $MAC > /dev/null; eq "blob writes: group query unreadable -> non-zero" "$?" 1
+echo '{"tables":[{"rows":[]}]}' > "$T/laww"; rm -f "$T/lawc"; lz_blob_writes $CIDX stflowonlineeus2001 24 $MAC > /dev/null; eq "blob writes: count unreadable -> non-zero" "$?" 1
+echo '{"tables":[{"rows":[[1]]}]}' > "$T/lawc"
+lz_blob_writes $CIDX stflowonlineeus2001 24 00-22-48-AA-BB-CC > /dev/null; eq "blob writes: a MAC with separators is refused (no KQL built from it)" "$?" 1
+lz_blob_writes $CIDX "x' or 1==1" 24 $MAC > /dev/null; eq "blob writes: an account name outside [a-z0-9] is refused" "$?" 1
+
+[ $bad = 0 ] && echo "PASS  az-lookups self-test: $n cases (parent, management-group parent, elevation, subscription by name, Terraform variables, error blocks, inventory, tags, budgets, diagnostic settings, resource diagnostic settings, blob writes, security contacts, billing cost, numeric amount, spoke, flow logs), each unreadable path gives unreadable or non-zero" \
   || { echo "FAIL  az-lookups self-test"; exit 1; }

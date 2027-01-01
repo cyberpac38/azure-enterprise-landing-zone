@@ -1,6 +1,17 @@
 # Offline unit test: no Azure calls (mocked providers). Run: terraform test
 # WP6 Step 7a: the spoke (ADR-0005), its NSG, the flow-log storage account (S7a-1 A) and the VNet flow log (S7a-2 A).
 mock_provider "azurerm" {
+  # Step 8: the VM parses the NIC ID and the shutdown schedule parses the VM ID, so the mocks return real ID formats.
+  mock_resource "azurerm_network_interface" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Network/networkInterfaces/nic-vm-workload-online-prod-eus2-001"
+    }
+  }
+  mock_resource "azurerm_linux_virtual_machine" {
+    defaults = {
+      id = "/subscriptions/00000000-0000-0000-0000-000000000002/resourceGroups/rg-network-online-prod-eus2-001/providers/Microsoft.Compute/virtualMachines/vm-workload-online-prod-eus2-001"
+    }
+  }
   # Step 7a: the flow log parses these IDs, so the mocks must return real Azure ID formats.
   mock_resource "azurerm_virtual_network" {
     defaults = {
@@ -28,6 +39,10 @@ mock_provider "azurerm" {
     }
   }
 }
+
+
+# WP6 Step 8: azapi only tags the VM OS disk; mocked like azurerm.
+mock_provider "azapi" {}
 
 variables {
   subscription_id_lz1 = "00000000-0000-0000-0000-000000000002"
