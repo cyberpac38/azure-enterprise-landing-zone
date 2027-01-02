@@ -6,6 +6,12 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "= 5.15.0"
     }
+    # WP6 Step 8: only to tag the VM's implicitly created OS disk (azurerm 5.15.0 has no tags on os_disk); the version
+    # stack 20 already pins (lock file hashes identical to stacks/20-alz-core).
+    azapi = {
+      source  = "Azure/azapi"
+      version = "= 2.14.0"
+    }
   }
 
   backend "azurerm" {
@@ -38,4 +44,11 @@ provider "azurerm" {
   subscription_id                 = var.subscription_id
   storage_use_azuread             = true
   resource_provider_registrations = "none"
+}
+
+# WP6 Step 8: subscription 2, the same identity as the default azurerm provider. The 13 providers are registered by the
+# owner (Step 3b); a plan must not register anything.
+provider "azapi" {
+  subscription_id            = var.subscription_id_lz1
+  skip_provider_registration = true
 }

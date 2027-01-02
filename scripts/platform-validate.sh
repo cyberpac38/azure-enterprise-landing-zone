@@ -242,6 +242,13 @@ sh=$(grep -cE '^\s+shell: bash$' $WF)
 # P13 cost (F-012): Defender plans = baseline (2 built-in Standard, rest Free); Defender cost 0 this month
 ns=$(az rest --method get --url "/subscriptions/$SUB/providers/Microsoft.Security/pricings?api-version=2024-01-01" -o json 2>/dev/null | jq -r '[.value[] | select(.properties.pricingTier != "Free") | .name] | sort | join(",")')
 [ "$ns" = "Discovery,FoundationalCspm" ] && pass "P13 Defender plans: only the built-in Discovery and FoundationalCspm are Standard" || fail "P13 Defender plans not Free: [$ns]"
+# P13b F-012 boundary on subscription 2 (F-038, WP6 Step 8): the same Defender plan baseline as P13. The Defender cost
+# line stays subscription 1 only (one Cost Management read, F-053); with only these 2 built-in plans above Free,
+# subscription 2 has no billable Defender plan, and P27 still bounds the billing-account total.
+ns2=$( { [ -n "$SUB2" ] && az rest --method get --url "/subscriptions/$SUB2/providers/Microsoft.Security/pricings?api-version=2024-01-01" -o json 2>/dev/null; } | jq -er '[.value[] | select(.properties.pricingTier != "Free") | .name] | sort | join(",")' 2>/dev/null) || ns2=UNREADABLE
+if [ "$ns2" = UNREADABLE ]; then open "P13b subscription 2 Defender plans not readable"
+elif [ "$ns2" = "Discovery,FoundationalCspm" ]; then pass "P13b F-038 subscription 2 Defender plans: only the built-in Discovery and FoundationalCspm are Standard"
+else fail "P13b F-038 subscription 2 Defender plans not Free: [$ns2]"; fi
 q='{"type":"ActualCost","timeframe":"MonthToDate","dataset":{"granularity":"None","aggregation":{"c":{"name":"Cost","function":"Sum"}},"grouping":[{"type":"Dimension","name":"ServiceName"}]}}'
 cq=""; for i in 1 2 3; do cq=$(az rest --method post --url "/subscriptions/$SUB/providers/Microsoft.CostManagement/query?api-version=2023-03-01" --body "$q" -o json 2>/dev/null) && break; sleep $((i*10)); done
 if [ -z "$cq" ]; then open "P13 Cost Management query failed (throttled or unavailable); Defender cost not verified"
@@ -449,7 +456,8 @@ else fail "P24 F-029 scripts/rehearsal-check.sh missing"; fi
 # P25c F-044 (WP6 Step 4, DP2 D; closed in WP6 Step 5d): on subscription 2 itself the plan identity holds exactly Reader
 # and the apply identity exactly Contributor (ADR-0003 D7, as on subscription 1). The temporary RBAC Administrator that
 # moved subscription 2 (unconditioned after F-046) was removed in Step 5d; any RBAC Administrator there now fails.
-REGP="Microsoft.Network Microsoft.Compute Microsoft.Storage Microsoft.Insights Microsoft.Consumption Microsoft.CostManagement Microsoft.OperationalInsights Microsoft.Security Microsoft.PolicyInsights Microsoft.GuestConfiguration Microsoft.Management Microsoft.Authorization Microsoft.Resources"
+REGP="Microsoft.Network Microsoft.Compute Microsoft.Storage Microsoft.Insights Microsoft.Consumption Microsoft.CostManagement Microsoft.OperationalInsights Microsoft.Security Microsoft.PolicyInsights Microsoft.GuestConfiguration Microsoft.Management Microsoft.Authorization Microsoft.Resources Microsoft.DevTestLab"
+# WP6 Step 8: Microsoft.DevTestLab (the VM auto-shutdown schedule) registered by the owner before the Step 8 PR (S8-5).
 # parent: lz_sub_parent (direct reads under the Tenant Root group and mg-online, else the entities API, retried)
 p2=$(lz_sub_parent "$SUB2" "$TID" mg-online)
 p2pl=$(az provider list --subscription "$SUB2" -o json 2>/dev/null | jq -r '.[] | "\(.namespace)|\(.registrationState)"'); p2nr=""

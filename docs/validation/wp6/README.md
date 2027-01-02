@@ -498,3 +498,71 @@ assigned to subscriptions" Unhealthy since 2026-12-18). OPEN governed risk, not 
 Administrator elevation (F-048) is a candidate recovery path only, not assumed to work. The 5 guest and blocked-account
 audit findings stay non-compliant audit findings: no matching assignment was found and Defender returned no assessment
 (absent, not healthy).
+
+## Step 8: workload VM and the flow-log write proof (S8-1 .. S8-8, owner decisions 2026-12-29T20:49Z and 21:01Z)
+
+Stack 40 adds 5 Terraform resources in subscription 2, all in `rg-network-online-prod-eus2-001`:
+`nic-vm-workload-online-prod-eus2-001` (one dynamic private IP in the spoke subnet, no public IP, no IP forwarding),
+`vm-workload-online-prod-eus2-001` (Standard_B2ts_v2, Ubuntu 24.04 LTS image 24.04.202612220, SSH public key only, password authentication
+disabled, no extensions; S8-4: the owner's dedicated public key, the private key never leaves the owner's machine),
+`shutdown-computevm-vm-workload-online-prod-eus2-001` (daily 22:00 local, no notification; S8-5: the VM stays
+deallocated after the proof), `diag-flowlog-writes-to-law-mgmt` on the flow-log account's blob service (category
+`StorageWrite` only, to the central workspace) and a tag-only update of the OS disk
+`osdisk-vm-workload-online-prod-eus2-001` (`azapi_update_resource`, azapi 2.14.0, the pin stack 20 already uses):
+azurerm 5.15.0 cannot tag the disk Azure creates with the VM, and P25 requires the six tags on every resource. A
+cloud-init loop makes outbound HTTPS attempts for 30 minutes after the first boot so the NIC has flows to log. No
+peering (Step 7b), no firewall or role change, no policy assignment change.
+
+**Owner action before the PR: register `Microsoft.DevTestLab` on subscription 2.** The shutdown schedule is a
+`Microsoft.DevTestLab/schedules` resource. The 13 providers of Step 3b do not include it, and stack 40 registers no
+provider (`resource_provider_registrations = "none"`; the plan identity is Reader), so without it the apply would stop
+after the NIC and VM with a registration error. Registering is free and creates nothing. P25 now requires it (14
+providers), and `wp6-step8.sh` refuses `pr` and `merge` until it reads Registered.
+
+**The proof (S8-AC4, S8-AC5) and its limit.** `scripts/steps/wp6-step8.sh prove` is read-only. It reads the
+diagnostic setting, the NIC's MAC address from Resource Manager, and `StorageBlobLogs` in the central workspace: the
+account's `StorageWrite` rows since the merge, with operation, status, authentication type and whether the `macAddress`
+segment of the blob name equals the NIC's MAC (helpers `lz_res_diag` and `lz_blob_writes` in `scripts/lib/az-lookups.sh`). It prints only counts, the hour, operation, status, authentication type
+and whether the MAC matches; it never prints the blob name, URI, caller object ID, the MAC or any subscription ID. It
+also checks, after the nightly shutdown, that the VM is deallocated and that platform-validate passes (cost, S8-AC7). PASS needs at
+least one 2xx write into `insights-logs-flowlogflowevent` whose MAC equals the workload NIC's MAC, authenticated other
+than by account key, and 0 account-key writes. This proves that Network Watcher writes flow-log data for the VM's NIC
+into the firewalled, shared-key-disabled account. It does **not** prove what the blobs contain: the owner refused a
+content read (S8-8 = NO: no temporary firewall exception, no data-reader role). Any 4xx is reported with its status
+for the owner to classify (firewall versus authorization); nothing is changed until the owner decides.
+
+### F-061: an early approval can start the one Step 8 apply (accepted for Step 8 only)
+
+F-060's boundary is the Step 7a apply only. Step 8 applies through the same production approval, so the same limit
+needs its own acceptance (S8-7). F-061 carries it for the bounded Step 8 implementation only: one apply job,
+`apply (40-landing-zones)`, the reviewed plan of 5 changes (4 creates and the disk tag update). Detection, not
+prevention (M3: SECURITY STOP, UNAUTHORIZED-AFTER-STOP, the "Azure may have changed" notice); no extra jobs, no
+unreviewed plan, no automatic recovery. The owner accepts the exact register text in writing before the PR run; until
+then the register says `ACCEPTANCE-PENDING` and `scripts/steps/wp6-step8.sh` refuses `pr` and `merge`.
+
+### S8-3: policies still deferred after the first VM (owner decision 2026-12-29T20:49Z, provisional)
+
+ADR-0003 D6 and Amendment 1 defer these assignments to the phase that creates the first VM. Step 8 creates that VM and
+keeps them unassigned; the assignment baseline is unchanged (P25: exactly the 14 effective assignments). Each row is
+reviewed at the WP6 close-out (Step 10) and again in WP7.
+
+| Deferred | Why not now | Security consequence | Cost if assigned | Review |
+|---|---|---|---|---|
+| VM/VMSS/Arc monitoring and change tracking (AMA, DCRs) | proof VM, deallocated after the proof | no guest OS logs, metrics or change tracking for the VM | AMA ingestion into the capped workspace, a DCR, a policy identity | Step 10; WP7 |
+| Deploy-VM-Backup | nothing to restore: the VM holds no data and is rebuilt by Terraform | the VM is not backed up | Backup vault, protected instance and snapshot storage | Step 10 |
+| Deploy-Diag-LogsCat | Step 8 sets the one diagnostic setting it needs (`StorageWrite`) by Terraform | other resources' resource logs are not collected automatically | workspace ingestion per resource | Step 10; WP7 |
+| SQL and OSS DB assignments | no database exists | none today | none today | when a database is planned |
+| MDEndpoints\* (Defender for Endpoint) | Defender for Servers stays Free (F-012, P13 and P13b) | no EDR on the VM | Defender for Servers plan per VM | WP7 |
+| Deploy-Private-DNS-Zones | no private endpoint exists | none today | none today | when a private endpoint is planned |
+| Enable-AUM-CheckUpdates | the VM has no outbound internet access and stays deallocated | missing OS updates are not assessed | Azure Update Manager assessment (free), identity | Step 10 |
+| Enforce-ACSB | guest configuration needs an extension; Step 8 disables extensions | the OS baseline is not audited | guest configuration per VM | WP7 |
+
+Accepted consequences of the proof VM: it cannot patch (no outbound internet access), has no guest monitoring and no
+backup. It is acceptable only because it holds no data, has no public IP, and stays deallocated after the proof.
+
+### F-037 and F-038 closures
+
+F-037 closes on the Step 7a merge evidence (one tagged watcher in subscription 2 after the spoke VNet, P19b PASS on
+main). F-038 closes when P13b (the P13 Defender plan rule for subscription 2) passes on the Step 8 branch and on main;
+the other subscription-1-only checks already have subscription-2 counterparts (P25, P25c, P25d-f, P19b, P27). The
+Defender cost line stays subscription 1 only (F-053), stated in the register row.

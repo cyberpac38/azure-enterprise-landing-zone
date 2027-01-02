@@ -8,3 +8,7 @@ res	Microsoft.Network/networkSecurityGroups	nsg-workload-online-prod-eus2-001	rg
 res	Microsoft.Network/virtualNetworks	vnet-spoke-online-prod-eus2-001	rg-network-online-prod-eus2-001	WP6 Step 7a
 res	Microsoft.Storage/storageAccounts	stflowonlineeus2001	rg-network-online-prod-eus2-001	WP6 Step 7a
 flowlog	Microsoft.Network/networkWatchers/flowLogs	fl-vnet-spoke-online-prod-eus2-001	NetworkWatcherRG	WP6 Step 7a
+res	Microsoft.Network/networkInterfaces	nic-vm-workload-online-prod-eus2-001	rg-network-online-prod-eus2-001	WP6 Step 8
+res	Microsoft.Compute/virtualMachines	vm-workload-online-prod-eus2-001	rg-network-online-prod-eus2-001	WP6 Step 8
+res	Microsoft.Compute/disks	osdisk-vm-workload-online-prod-eus2-001	rg-network-online-prod-eus2-001	WP6 Step 8
+res	Microsoft.DevTestLab/schedules	shutdown-computevm-vm-workload-online-prod-eus2-001	rg-network-online-prod-eus2-001	WP6 Step 8
